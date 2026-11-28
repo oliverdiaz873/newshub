@@ -27,7 +27,25 @@ Deep module. Target role model vs verified current implementation.
 
 Ownership (`createdById` exists on Article/Opinion/Category/Media) enables own-vs-any scoping — `API REQUIRED` (service-level checks) + UI gating. Reviewer is a new role — `API REQUIRED + DB REQUIRED` only if `User.role` values need migration/seed; `User.role` is a free string today so values can extend without schema change, but semantics need guard updates.
 
-## 3. Dashboard gating (target)
+## 3. Dashboard gating
+
+**As built (Increment 0+):**
+
+- `proxy.ts` (Next 16 `proxy` convention) handles routing hygiene only —
+  locale hint header; it explicitly does **not** decide authentication
+  (the session lives in the HttpOnly API-path refresh cookie, which
+  document requests never carry).
+- `RequireAuth` implements the auth gate client-side: anonymous users
+  get the session-required state and are redirected to `/login`; the API
+  remains the authoritative enforcer (401/403).
+- `/forbidden` is the dedicated insufficient-role page (not a generic
+  error). The sidebar nav is **not** role-filtered today — gating is
+  per-route (`RequireAuth` + role checks in boards/editors) with the
+  API as authoritative enforcer; nav hiding remains part of the
+  unadopted target below.
+
+Original target proposal (kept as design history; `middleware.ts` +
+`(auth)` group was **not** the adopted mechanism):
 
 - Server: `middleware.ts` redirect anonymous → `/login?next=`; `(auth)` group for staff routes; role-aware nav (hide Planning/Analytics/Audit per role; never rely on hiding alone — server enforces).
 - Client: gate on `user/role/ready` from `useAuth` (exists but unused today); 401 → silent `tryRefresh` once → login redirect with `next`; 403 → dedicated insufficient-role page (not generic error).

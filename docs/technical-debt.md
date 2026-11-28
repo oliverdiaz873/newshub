@@ -437,38 +437,9 @@ TD-022…TD-029) are unused numbers, not deleted entries.
 
 ## Documentation Debt
 
-### TD-020 - Design docs predate the implementation
-
-- Area: Documentation
-- Priority: P3
-- Status: STALE (known, untouched on purpose)
-- Introduced by: implementation outpacing docs
-- Related PR/commit: N/A (spans Increments 0-10)
-- Evidence (verified against `origin/main` code, all still claiming
-  MISSING/absent for shipped features):
-  - `docs/dashboard/revisions.md:3` ("Concept only — no backend
-    exists", "MISSING API + DB").
-  - `docs/dashboard/audit-log.md:5` ("Runtime audit log MISSING").
-  - `docs/dashboard/gap-matrix.md:22-23` (Revisions/Audit Log rows
-    all MISSING) plus sibling rows (planning/notifications/analytics)
-    describing shipped features as missing.
-  - `docs/dashboard/roadmap.md` Increment 6 framed as future work
-    (shipped); cascade staleness in `articles.md:18`,
-    `dashboard-overview.md`, `information-architecture.md`,
-    `opinions.md:16`, `dashboard-overview`/`permissions` role-model
-    notes.
-  - Counter-evidence that docs are current: `docs/adr/ADR-014`,
-    `ADR-015`, `ADR-016` (D1/D5/P2-1 as built).
-- Current impact:
-  New readers get a wrong picture from design docs; code + ADRs are
-  correct.
-- Why deferred:
-  Bulk doc refresh is a dedicated pass; ADRs carry the as-built truth.
-- Future action:
-  One documentation refresh PR marking implemented rows as DONE,
-  without rewriting history of decisions.
-- Notes:
-  Update docs, never code, for this item.
+No active items. TD-020 is resolved (see Resolved Debt); the main
+refresh already shipped as commit `4e49eeb` and the residual pass
+below closed the remaining inconsistencies.
 
 ## Testing / E2E Debt
 
@@ -529,6 +500,14 @@ Do not reopen these as pending work.
   Note: direct audit-board filter interactions remain `Parcial` per
   `apps/e2e/docs/coverage.md` (documented state, not reopened as debt);
   dashboard unit tests stay excluded by project convention.
+- TD-020 stale design docs — main refresh already shipped as commit
+  `4e49eeb` ("docs: synchronize dashboard documentation with
+  implementation"); post-audit confirmed `revisions.md`,
+  `audit-log.md`, `gap-matrix.md` and `roadmap.md` already
+  synchronized; residual pass fixed `analytics.md` §1 (Tier 1 EXISTS
+  vs Tier 2 MISSING) and `permissions.md` §3 (as-built gating:
+  `proxy.ts` hygiene + `RequireAuth` + `/forbidden`) — Resolved.
+  Proposal/design-history sections kept intentionally.
 
 ## Rules for Future Cleanup
 
