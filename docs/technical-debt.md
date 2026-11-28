@@ -472,30 +472,8 @@ TD-022…TD-029) are unused numbers, not deleted entries.
 
 ## Testing / E2E Debt
 
-### TD-021 - Untested edges and UI coverage gaps
-
-- Area: Testing
-- Priority: P3
-- Status: Deferred
-- Introduced by: incremental test strategy (API-first)
-- Related PR/commit: history/audit/media specs through PR #68
-- Evidence (verified by coverage audits, not assumptions):
-  - Non-numeric revision version (400 via ParseIntPipe) untested.
-  - Opinion HistoryPanel and audit filter interactions have no
-    Playwright coverage (article flows covered).
-  - Restore flow has no Playwright coverage (deliberate).
-  - Dashboard has no unit tests by project convention (Playwright +
-    API E2E instead).
-- Current impact:
-  Low; critical paths are covered at API + key UI flows in Playwright.
-- Why deferred:
-  Conscious scope cuts per PR; no failures observed from these gaps.
-- Future action:
-  Fill opportunistically when touching these areas; no standalone
-  campaign justified now.
-- Notes:
-  The Playwright reviewer-restore test (PR #65) and audit catalog
-  test (PR #68) are covered and green in CI.
+No active items. TD-021 is resolved (see Resolved Debt); any new gap
+needs fresh evidence per the rules below.
 
 ## UX / Product Debt
 
@@ -544,6 +522,13 @@ Do not reopen these as pending work.
   PR #64 — Resolved.
 - D4 reviewer restore hidden (API 403 unchanged) — PR #65 — Resolved.
 - D5 archived restore preserves status — PR #66 — Resolved.
+- TD-021 testing gaps — non-numeric revision version 400s (GET/POST,
+  articles + opinions), Opinion HistoryPanel Playwright coverage
+  (versions, diff, audit deep-link), article restore happy path via
+  UI (confirm, toast, appended version, restored content) — Resolved.
+  Note: direct audit-board filter interactions remain `Parcial` per
+  `apps/e2e/docs/coverage.md` (documented state, not reopened as debt);
+  dashboard unit tests stay excluded by project convention.
 
 ## Rules for Future Cleanup
 
