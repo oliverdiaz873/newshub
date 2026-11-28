@@ -2,7 +2,17 @@
 
 ## 1. Status
 
-Event analytics `MISSING` (no `view|impression|click|popular` tables/endpoints). Only available signal: `category.articleCount` (published count, `categories.service.ts:90,110`). Mockup Home KPIs (Drafts/Published/Featured/Breaking + weekly bars + ES/EN donut + activity + review queue) are SIM numbers over `mock.js` — layout D-UX, data SIM.
+Two tiers, do not conflate (details in §2):
+
+- **Tier 1 — `EXISTS` (implemented)**: computed from the existing list
+  endpoints (`GET /editorial/articles|opinions`, `GET /editorial/categories`)
+  and shipped on the Overview/Analytics surfaces (roadmap Increment 9).
+- **Tier 2 — `MISSING`**: event analytics (`view|impression|click|popular`
+  tables/endpoints) and everything derived from real readership signals.
+  Mockup Home KPIs (Drafts/Published/Featured/Breaking + weekly bars +
+  ES/EN donut + activity + review queue) were SIM numbers over `mock.js`
+  — layout D-UX, data SIM; the shipped Tier-1 widgets replaced them with
+  honestly labeled computed counts.
 
 ## 2. Two tiers (do not conflate)
 

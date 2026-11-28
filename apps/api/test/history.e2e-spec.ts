@@ -399,6 +399,37 @@ describe('history: revisions + audit (e2e)', () => {
       .expect(404);
   });
 
+  it('rejects non-numeric revision versions with 400 (ParseIntPipe)', async () => {
+    const auth = `Bearer ${await token()}`;
+    const created = await request(app.getHttpServer())
+      .post('/api/v1/articles')
+      .set('Authorization', auth)
+      .send({ categoryId, translations: [esDoc('hist-nan')] })
+      .expect(201);
+    const id = created.body.id as string;
+    const op = await request(app.getHttpServer())
+      .post('/api/v1/opinions')
+      .set('Authorization', auth)
+      .send({ authorId, translations: [esDoc('hist-nan-op')] })
+      .expect(201);
+    const opId = op.body.id as string;
+
+    const server = app.getHttpServer();
+    const cases: Array<[string, 'get' | 'post']> = [
+      [`/api/v1/articles/${id}/revisions/abc`, 'get'],
+      [`/api/v1/opinions/${opId}/revisions/abc`, 'get'],
+      [`/api/v1/articles/${id}/revisions/abc/restore`, 'post'],
+      [`/api/v1/opinions/${opId}/revisions/abc/restore`, 'post'],
+    ];
+    for (const [path, method] of cases) {
+      const agent = request(server);
+      const res = await (method === 'post' ? agent.post(path) : agent.get(path))
+        .set('Authorization', auth)
+        .expect(400);
+      expect(res.body.code).toBe('bad_request');
+    }
+  });
+
   it('paginates revision lists newest-first with stable meta', async () => {
     const auth = `Bearer ${await token()}`;
     const created = await request(app.getHttpServer())

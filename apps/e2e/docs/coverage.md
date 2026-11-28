@@ -3,8 +3,9 @@
 > Artefacto de trazabilidad, no de metodología. La metodología general de
 > auditoría E2E se mantiene fuera del repositorio; este archivo registra
 > únicamente el estado real de cobertura de Newshub a la fecha de la última
-> validación: **suite 46/46 en verde**, `type-check` y `lint` verdes,
-> `git diff --check` limpio.
+> validación: **suite 57 tests** (56/57 en corrida completa; el único
+> fallo, `opinions.spec.ts`, es flake preexistente de timing que pasa
+> aislado), `type-check` y `lint` verdes, `git diff --check` limpio.
 
 ## 1. Scope
 
@@ -45,8 +46,8 @@ Estados: `Cubierto` · `Parcial` · `Explorado (MCP)` · `Excluido intencional`.
 | Review | Crítico | Editor envía → reviewer aprueba → published | E2E | `review-approval.spec.ts` | Cubierto |
 | Review | Crítico | Rechazo con motivo → draft + notificación | E2E | `review-approval.spec.ts` | Cubierto |
 | Publishing | Crítico | Publish → visible → unpublish → 404; archive/restore | E2E | `publishing.spec.ts` | Cubierto |
-| History | Medio | Versiones + diff + deep-link auditoría + detalle | E2E | `history-audit.spec.ts` | Cubierto |
-| History | Bajo | Ejecutar Restore como regresión | MCP | Sesión de cierre (append-only, con confirmación) | Explorado (MCP) |
+| History | Medio | Versiones + diff + deep-link auditoría + detalle (artículo y opinión) | E2E | `history-audit.spec.ts` | Cubierto |
+| History | Medio | Restore como nueva versión (confirmación, toast, versión anexada, contenido restaurado) | E2E | `history-audit.spec.ts` | Cubierto |
 | Planning | Medio | Pitch→assign→start→submit→complete + reviewer + calendario | E2E | `planning.spec.ts` | Cubierto |
 | Scheduled | Alto | Programar → visible (UTC) → cancelar → vacío | E2E | `scheduled.spec.ts` | Cubierto |
 | Scheduled | Alto | Publicar ahora → publicado + visible | E2E | `scheduled.spec.ts` | Cubierto |
@@ -71,15 +72,16 @@ Estados: `Cubierto` · `Parcial` · `Explorado (MCP)` · `Excluido intencional`.
 | Overview | Bajo | KPIs y cola (Tier 1) | E2E | `analytics.spec.ts` | Cubierto |
 | Settings | Bajo | Prefs; density/previewLang | E2E | Prefs en `review-approval.spec.ts`; resto sin test | Parcial |
 
-## 3. Escenarios E2E implementados (`apps/e2e/tests/`, 20 specs, 46 tests)
+## 3. Escenarios E2E implementados (`apps/e2e/tests/`, 20 specs, 57 tests)
 
 Base previa (13): `auth`, `articles`, `opinions`, `categories`, `authors`,
 `media`, `permissions`, `planning`, `publishing`, `review-approval`,
 `search`, `analytics`, `syndication`.
 
 Fase de cobertura (7 nuevos): `storefront-public` (categoría válida/inválida,
-opinión-detail, EN smoke), `history-audit` (versiones, diff, audit-link,
-detalle), `category-guard` (409 + integridad), `notifications-flow`
+opinión-detail, EN smoke), `history-audit` (versiones artículo y opinión,
+diff, audit-link, detalle, restore UI), `category-guard` (409 + integridad),
+`notifications-flow`
 (single-read + deep-link), `scheduled` (programar→cancelar, publicar ahora),
 `syndication-delivery` (publish → delivery), `bulk-archive` (caso
 representativo).
@@ -91,8 +93,6 @@ limpian sus datos propios (antes dejaban publicados/planificaciones).
 
 - Badge de notificaciones: validado solo por observación MCP (polling ~30s;
   frágil como assert).
-- Restore como acción automatizada: explorado por MCP (seguro y con
-  confirmación); pospuesto hasta declarar criticidad.
 - Cron de scheduling, reintentos/HMAC de webhooks, validaciones MIME/DTO,
   JWT/rate-limit: cubiertos por API/Unit, no por E2E.
 - SEO exhaustivo (hreflang/OG/sitemap) y pixel testing: fuera de alcance.
@@ -103,7 +103,6 @@ limpian sus datos propios (antes dejaban publicados/planificaciones).
 ## 5. Exclusiones intencionales (motivo)
 
 - 5 variantes bulk: un mecanismo, un test representativo.
-- Restore automatizado: sin criticidad declarada.
 - Badge, SEO exhaustivo, legal/footer/tema, pixel testing: bajo valor o
   fragilidad como regresión.
 - Reglas puras de API (422/409/429, expiración, mutedTypes, slug cruzado):
