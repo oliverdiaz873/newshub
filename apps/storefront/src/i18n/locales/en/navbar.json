@@ -1,13 +1,6 @@
 {
   "home": "Home",
   "categories": "Categories",
-  "politics": "Politics",
-  "international": "International",
-  "economy": "Economy",
-  "health": "Health",
-  "sports": "Sports",
-  "weather": "Weather",
-  "justice": "Justice",
   "desktopNavLabel": "Desktop Navigation",
   "tabletNavLabel": "Tablet Navigation",
   "mobileNavLabel": "Mobile Navigation",

@@ -12,6 +12,12 @@ export interface CategoryTranslationData {
 
 /**
  * Thin repository: published-only reads for the F1 public surface.
+ *
+ * `GET /categories` is the storefront navigation contract: categories with at
+ * least one `published` article, ordered by `(sort asc, createdAt asc)`, with
+ * the requested locale's translation and ES fallback (`fallback` flags).
+ * The storefront header consumes exactly this list, so drafts/empty categories
+ * never reach the menu.
  */
 @Injectable()
 export class CategoriesRepository {

@@ -1,6 +1,7 @@
 import type { Metadata } from 'next';
 import { Footer } from '@/shared/layouts';
 import { SiteHeader } from './_components/SiteHeader';
+import { getNavCategories } from '@/features/navigation/services/nav-categories';
 import { ScrollToTop } from '@/shared/components/ScrollToTop';
 import { Providers } from './providers';
 import { NextIntlClientProvider } from 'next-intl';
@@ -108,6 +109,12 @@ export default async function RootLayout({
 
   setRequestLocale(locale);
   const messages = await getMessages();
+  // Single source of truth for the header: the public categories API
+  // (published-only, ordered by `sort`). Fetched once here (SSR) and passed
+  // down to desktop/tablet/mobile so the menu stays database-driven.
+  // Empty/error results degrade to Home-only instead of blocking the page or
+  // falling back to a hardcoded category list.
+  const nav = await getNavCategories(locale);
 
   return (
     <>
@@ -117,7 +124,7 @@ export default async function RootLayout({
         <Providers>
           <div className="flex min-h-screen flex-col bg-[var(--color-bg-primary)] text-[var(--color-text-primary)]">
             <ScrollToTop />
-            <SiteHeader />
+            <SiteHeader categories={nav.categories} />
             <main className="flex-grow">{children}</main>
             <Footer />
           </div>
