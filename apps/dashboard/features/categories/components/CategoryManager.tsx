@@ -1,6 +1,6 @@
 'use client';
 
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { useTranslations } from 'next-intl';
 import { useAuth } from '@/shared/api/auth';
@@ -60,6 +60,13 @@ export function CategoryManager() {
   const [confirm, setConfirm] = useState<CategoryRow | null>(null);
   // Inc 3: pending discard (Cancel button or row-switch while dirty).
   const [discard, setDiscard] = useState<{ next: CategoryRow | null } | null>(null);
+  // Inc 5: increments only when an edit truly starts (direct click or after
+  // confirming the discard dialog). It is the trigger for the scroll/focus
+  // effect below: state, not requestAnimationFrame, so the work runs after
+  // React has committed the form to the DOM (the inputs exist by then) and
+  // leaves nothing scheduled behind if the component unmounts.
+  const [editRequest, setEditRequest] = useState(0);
+  const formSectionRef = useRef<HTMLElement | null>(null);
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -139,6 +146,27 @@ export function CategoryManager() {
     },
     [router, query, page, limit],
   );
+
+  // Inc 5: the edit form lives above the table, so on a long catalog the row
+  // you clicked can be off-screen. Bring the form into view and focus the
+  // category name only when editing actually begins (seedEdit ran), never
+  // while the discard dialog is open or after save/cancel.
+  useEffect(() => {
+    if (editRequest === 0 || !editing) return;
+    const section = formSectionRef.current;
+    const field = document.getElementById('cat-esLabel');
+    if (!section || !field) return;
+
+    const reduceMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    const behavior: ScrollBehavior = reduceMotion ? 'auto' : 'smooth';
+    // Scroll the card under the sticky topbar instead of behind it.
+    const topbar = document.querySelector('.nh-topbar');
+    const topbarHeight = topbar instanceof HTMLElement ? topbar.getBoundingClientRect().height : 0;
+    const top = section.getBoundingClientRect().top + window.scrollY - topbarHeight - 16;
+    window.scrollTo({ top, behavior });
+    // preventScroll: the explicit scroll above is the single source of motion.
+    field.focus({ preventScroll: true });
+  }, [editRequest, editing]);
 
   function payload() {
     const translations: Array<{ locale: string; slug: string; label: string; description?: string | null }> = [
@@ -249,6 +277,7 @@ export function CategoryManager() {
     setTouched(false);
     setForm(next);
     resetDirty(next);
+    setEditRequest((request) => request + 1);
   }
 
   function startEdit(row: CategoryRow) {
@@ -360,6 +389,11 @@ export function CategoryManager() {
   const totalPages = Math.max(1, Math.ceil(filtered.length / limit));
   const safePage = Math.min(page, totalPages);
   const pageItems = filtered.slice((safePage - 1) * limit, safePage * limit);
+  // Inc 5: identify the row being edited from the ES catalog (the form's
+  // locale), falling back to the displayed row when the ES fetch failed.
+  const editingLabel = editing
+    ? (esById[editing]?.label ?? items.find((row) => row.id === editing)?.label ?? null)
+    : null;
 
   return (
     <main>
@@ -368,8 +402,13 @@ export function CategoryManager() {
       {error && <ErrorState message={error} onRetry={() => void load()} />}
 
       {!isReviewer && (
-      <section className="nh-card" aria-label={editing ? t('edit') : t('new')}>
+      <section ref={formSectionRef} className="nh-card" aria-label={editing ? t('edit') : t('new')}>
         <h2>{editing ? t('edit') : t('new')}</h2>
+        {editing && editingLabel && (
+          <p className="nh-muted" role="status">
+            {t('editingName', { label: editingLabel })}
+          </p>
+        )}
         {formDirty && (
           <p className="nh-dirty-flag" role="status">
             {t('unsaved')}
