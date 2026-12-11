@@ -4,7 +4,7 @@ import { NotFoundClient } from './_components/NotFoundClient';
 
 export async function generateMetadata({ params }: { params: Promise<{ locale: string }> }): Promise<Metadata> {
   const { locale } = await params;
-  const t = await getTranslations({ locale, namespace: 'system' });
+  const t = await getTranslations({ locale, namespace: 'common' });
 
   return {
     title: t('notFound.title'),

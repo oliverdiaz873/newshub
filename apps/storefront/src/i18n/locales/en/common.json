@@ -9,6 +9,11 @@
     "title": "Page not found",
     "description": "The page you are looking for does not exist or has been moved."
   },
+  "error": {
+    "title": "We couldn't load this page",
+    "description": "An unexpected error occurred. Please try again in a moment.",
+    "retry": "Try again"
+  },
   "theme": {
     "selectorLabel": "Theme selector. Active preference: {preference}. Applied theme: {applied}.",
     "triggerLabel": "Theme: {preference}. Applied theme: {applied}.",
