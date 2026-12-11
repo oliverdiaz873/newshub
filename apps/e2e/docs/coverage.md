@@ -65,6 +65,7 @@ Estados: `Cubierto` · `Parcial` · `Explorado (MCP)` · `Excluido intencional`.
 | Storefront | Alto | Categoría válida / inválida-404 | E2E | `storefront-public.spec.ts` | Cubierto |
 | Storefront | Alto | Detalle de opinión + relacionadas | E2E | `storefront-public.spec.ts` | Cubierto |
 | Storefront | Medio | Home EN (nav/headers traducidos) | E2E | `storefront-public.spec.ts` | Cubierto |
+| Storefront | Alto | Navegación DB-driven (desktop/tablet/mobile, SSR, ES/EN desde `GET /categories`) | E2E | `storefront-public.spec.ts` | Cubierto |
 | Storefront | Bajo | Legal/footer/tema/selector idioma | N/A | Unit/visual; sin contrato E2E | Excluido intencional |
 | i18n/API | Medio | Solo-EN 422, slug cruzado 404, fallback `true` | API | Módulo `locale` y servicios | Cubierto |
 | Analytics | Bajo | Widgets + bloqueo reviewer | E2E | `analytics.spec.ts` | Cubierto |
@@ -72,14 +73,15 @@ Estados: `Cubierto` · `Parcial` · `Explorado (MCP)` · `Excluido intencional`.
 | Overview | Bajo | KPIs y cola (Tier 1) | E2E | `analytics.spec.ts` | Cubierto |
 | Settings | Bajo | Prefs; density/previewLang | E2E | Prefs en `review-approval.spec.ts`; resto sin test | Parcial |
 
-## 3. Escenarios E2E implementados (`apps/e2e/tests/`, 20 specs, 57 tests)
+## 3. Escenarios E2E implementados (`apps/e2e/tests/`, 20 specs, 63 tests)
 
 Base previa (13): `auth`, `articles`, `opinions`, `categories`, `authors`,
 `media`, `permissions`, `planning`, `publishing`, `review-approval`,
 `search`, `analytics`, `syndication`.
 
 Fase de cobertura (7 nuevos): `storefront-public` (categoría válida/inválida,
-opinión-detail, EN smoke), `history-audit` (versiones artículo y opinión,
+opinión-detail, EN smoke, navegación DB-driven en desktop/tablet/mobile),
+`history-audit` (versiones artículo y opinión,
 diff, audit-link, detalle, restore UI), `category-guard` (409 + integridad),
 `notifications-flow`
 (single-read + deep-link), `scheduled` (programar→cancelar, publicar ahora),

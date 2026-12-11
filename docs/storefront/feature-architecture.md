@@ -20,7 +20,8 @@ apps/storefront/
 │   │   │   ├── hooks/      # useSearch, useArticleTranslation, useCategoryTranslation
 │   │   │   └── services/   # news-content.ts: mappers toNews/toOpinion, resolveArticleImage,
 │   │   │                   # searchAll (SOLO porque hay logica propia de news, no por simetria)
-│   │   └── navigation/     # DesktopNav/TabletNav/MobileNav/Breadcrumb + config/navItems (pura)
+│   │   └── navigation/     # DesktopNav/TabletNav/MobileNav/Breadcrumb;
+│   │                       # config/navItems = Home/tipos; services/nav-categories.ts = GET /categories
 │   ├── shared/             # transversal reutilizable, NUNCA importa features/
 │   │   ├── api/            # (conceptual: hoy src/lib/api.ts) getApiBase, apiGet, no-store, outcomes, Api*
 │   │   ├── components/     # ThemeToggle, LanguageSelector, EmptyState, ScrollToTop, icons (SIN SearchBar)
@@ -68,6 +69,23 @@ shared (lib, data-kernel, config, utils, theme)
   desde `features/news/index.ts` para no arrastrar hooks/componentes
   client al bundle server (ej. `sitemap.ts`) ni logica server al client.
 * No crear barrels masivos nuevos; exponer solo lo ya consumido fuera.
+
+## Datos de navegacion (header)
+
+* `app/[locale]/layout.tsx` llama una sola vez a
+  `features/navigation/services/nav-categories.ts`, que lee
+  `GET /categories` (solo categorias con al menos un articulo publicado,
+  orden `sort asc`, `limit=100` = `MAX_LIMIT`) con el locale de la ruta.
+* Desktop, tablet y mobile reciben la misma lista por props desde
+  `SiteHeader`: una sola lectura SSR, sin fetch por componente ni
+  divergencia entre breakpoints.
+* Home es el unico item estatico (`config/navItems`). Las etiquetas/slugs
+  de categoria vienen de la API (ES/EN con fallback ES), no de
+  `messages/*` ni de una lista hardcodeada.
+* Si la API falla, se registra un error seguro y el header degrada a Home
+  (sin fallback de categorias); una respuesta vacia valida tambien deja
+  solo Home. Next no cachea respuestas fallidas, asi que se reintenta en
+  el siguiente render.
 
 ## news NO se divide (Fase 6, decision)
 

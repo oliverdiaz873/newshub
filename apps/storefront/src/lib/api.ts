@@ -92,16 +92,22 @@ export function getApiBase(): string | null {
   return base ? base.replace(/\/+$/, '') : null;
 }
 
-async function get<T>(path: string, locale: string, revalidate?: number, noStore?: boolean): Promise<T | null> {
+async function get<T>(
+  path: string,
+  locale: string,
+  revalidate?: number,
+  noStore?: boolean,
+  signal?: AbortSignal,
+): Promise<T | null> {
   const base = getApiBase();
   if (!base) return null;
   try {
     const separator = path.includes('?') ? '&' : '?';
     const init = noStore
-      ? { cache: 'no-store' as const }
+      ? { cache: 'no-store' as const, signal }
       : revalidate === undefined
-        ? undefined
-        : { next: { revalidate } };
+        ? { signal }
+        : { next: { revalidate }, signal };
     const res = await fetch(
       `${base}${path}${separator}locale=${encodeURIComponent(locale)}`,
       init,
@@ -113,9 +119,16 @@ async function get<T>(path: string, locale: string, revalidate?: number, noStore
   }
 }
 
-/** Server-side fetch with ISR (revalidate 60s, mirrors API Cache-Control). */
-export function apiGet<T>(path: string, locale: string): Promise<T | null> {
-  return get<T>(path, locale, 60);
+/**
+ * Server-side fetch with ISR (revalidate 60s, mirrors API Cache-Control).
+ *
+ * The optional `signal` lets latency-sensitive callers bound how long a page
+ * waits. Only successful responses are stored by the Next Data Cache, so an
+ * aborted or failed request is retried on the next render instead of being
+ * cached.
+ */
+export function apiGet<T>(path: string, locale: string, signal?: AbortSignal): Promise<T | null> {
+  return get<T>(path, locale, 60, undefined, signal);
 }
 
 /**

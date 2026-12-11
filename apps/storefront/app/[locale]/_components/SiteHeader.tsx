@@ -7,6 +7,7 @@ import { Link } from '@/i18n/routing';
 import { MenuIcon, CloseIcon } from '@/shared/components/icons';
 import logoImg from '@/assets/images/logo/logo-header.png';
 import { DesktopNav, TabletNav, MobileNav } from '@/features/navigation/components';
+import type { NavCategory } from '@/features/navigation/config/navItems';
 import { SearchBar } from '@/features/news/components';
 import { ThemeToggle, LanguageSelector } from '@/shared/components';
 
@@ -17,8 +18,11 @@ import { ThemeToggle, LanguageSelector } from '@/shared/components';
  * Compone navigation (features/navigation) + búsqueda editorial
  * (features/news) + controles transversales (shared).
  * Vive en app/ porque shared/ no debe depender de features/.
+ *
+ * Las categorías llegan por props desde el layout (server): una sola lectura
+ * de la API alimenta desktop, tablet y mobile, manteniendo SSR consistente.
  */
-export const SiteHeader = () => {
+export const SiteHeader = ({ categories }: { categories: NavCategory[] }) => {
   const [isMenuOpen, setIsMenuOpen] = useState(false);
   const t = useTranslations('navbar');
 
@@ -38,8 +42,8 @@ export const SiteHeader = () => {
           </div>
 
           <div className="header-desktop">
-            <DesktopNav />
-            <TabletNav />
+            <DesktopNav categories={categories} />
+            <TabletNav categories={categories} />
             <div className="header-actions">
               <SearchBar />
               <LanguageSelector />
@@ -71,7 +75,7 @@ export const SiteHeader = () => {
             </div>
           </div>
           <div className="header-mobile-nav">
-            <MobileNav onItemClick={() => setIsMenuOpen(false)} />
+            <MobileNav categories={categories} onItemClick={() => setIsMenuOpen(false)} />
           </div>
         </div>
       </nav>
