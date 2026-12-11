@@ -378,6 +378,7 @@
     "title": "Categories",
     "new": "New category",
     "edit": "Edit category",
+    "editingName": "Editing: {label}",
     "create": "Create",
     "save": "Save",
     "cancel": "Cancel",
