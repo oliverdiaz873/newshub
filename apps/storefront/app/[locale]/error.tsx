@@ -11,7 +11,7 @@ export default function Error({
   error: Error & { digest?: string };
   reset: () => void;
 }) {
-  const t = useTranslations('system');
+  const t = useTranslations('common');
 
   useEffect(() => {
     console.error(error);
@@ -40,7 +40,7 @@ export default function Error({
             href="/"
             className="rounded-md border border-[var(--color-border-strong)] px-6 py-3 text-sm font-semibold text-[var(--color-text-primary)] transition-colors hover:bg-[var(--color-bg-secondary)]"
           >
-            {t('error.backToHome')}
+            {t('backToHome')}
           </Link>
         </div>
       </div>

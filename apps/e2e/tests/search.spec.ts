@@ -109,6 +109,22 @@ test('API failure renders the error boundary without local results', async ({ pa
   await page.goto(`${STOREFRONT}/es/search?q=inflacion`, { waitUntil: 'domcontentloaded' });
   await expect(page.getByRole('heading', { name: '500' })).toBeVisible({ timeout: 30_000 });
   expect(await page.locator('main article').count()).toBe(0);
+  // The boundary must render translated copy, never raw message keys
+  // (regression: it used an inexistent `system` namespace).
+  await expect(page.getByRole('heading', { name: 'No pudimos cargar esta página' })).toBeVisible();
+  await expect(
+    page.getByText('Ha ocurrido un error inesperado. Inténtalo de nuevo en unos momentos.'),
+  ).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Reintentar' })).toBeVisible();
+  await expect(page.getByRole('link', { name: 'Volver a la portada' })).toBeVisible();
+  await expect(page.getByText('system.error.title')).toHaveCount(0);
+
+  // Same boundary in the English locale uses the EN messages.
+  await page.goto(`${STOREFRONT}/en/search?q=inflation`, { waitUntil: 'domcontentloaded' });
+  await expect(page.getByRole('heading', { name: '500' })).toBeVisible({ timeout: 30_000 });
+  await expect(page.getByRole('heading', { name: "We couldn't load this page" })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Try again' })).toBeVisible();
+  await expect(page.getByText('system.error.title')).toHaveCount(0);
 });
 
 test('publish appears in search, unpublish disappears', async ({ page }) => {

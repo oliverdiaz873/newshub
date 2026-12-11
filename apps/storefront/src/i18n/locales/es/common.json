@@ -9,6 +9,11 @@
     "title": "Página no encontrada",
     "description": "La página que buscas no existe o ha sido movida."
   },
+  "error": {
+    "title": "No pudimos cargar esta página",
+    "description": "Ha ocurrido un error inesperado. Inténtalo de nuevo en unos momentos.",
+    "retry": "Reintentar"
+  },
   "theme": {
     "selectorLabel": "Selector de tema. Preferencia activa: {preference}. Tema aplicado: {applied}.",
     "triggerLabel": "Tema: {preference}. Tema aplicado: {applied}.",
