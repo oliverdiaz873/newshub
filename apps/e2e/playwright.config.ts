@@ -10,7 +10,12 @@ const E2E_DB =
 // Sensitive: must come from the environment (CI job env or local gitignored
 // .env.e2e, see .env.example). No fallback value in code.
 const E2E_JWT = process.env.E2E_JWT_SECRET;
-if (!E2E_JWT) {
+// Phase 3 Docker mode: services run in compose.e2e.yaml (project
+// newshub-e2e) on the same published ports 3210-3212; Playwright only
+// drives the browser. Without this flag the native flow below is
+// byte-identical to before (dev servers + host migrate/seed).
+const DOCKER_MODE = process.env.E2E_DOCKER === '1';
+if (!E2E_JWT && !DOCKER_MODE) {
   throw new Error(
     'E2E setup refused: E2E_JWT_SECRET is unset. ' +
       'Set it to the JWT secret the E2E API should boot with ' +
@@ -20,8 +25,10 @@ if (!E2E_JWT) {
 
 /**
  * Browser E2E (P0-3): dashboard + storefront + API against an isolated
- * newshub_e2e database. workers:1, retries:2 on CI only. No Docker anywhere:
- * PostgreSQL is expected running locally (see README prerequisites).
+ * newshub_e2e database. workers:1, retries:2 on CI only. Native mode
+ * boots dev servers on the host (PostgreSQL expected locally, see
+ * README); E2E_DOCKER=1 instead targets the compose.e2e.yaml stack
+ * (scripts/e2e-docker.mjs owns its lifecycle).
  */
 export default defineConfig({
   testDir: './tests',
@@ -36,7 +43,8 @@ export default defineConfig({
     screenshot: 'only-on-failure',
   },
   // Cold boots (empty .next after pretest clean) can take minutes locally.
-  webServer: [
+  // Docker mode: services are already up (compose --wait in the wrapper).
+  webServer: DOCKER_MODE ? undefined : [
     {
       command: 'npm run dev',
       cwd: API_DIR,
@@ -46,7 +54,9 @@ export default defineConfig({
       env: {
         DATABASE_URL: E2E_DB,
         TEST_DATABASE_URL: E2E_DB,
-        JWT_SECRET: E2E_JWT,
+        // E2E_JWT is guaranteed set by the guard above whenever this
+        // native branch runs; the fallback only satisfies the type.
+        JWT_SECRET: E2E_JWT ?? '',
         PORT: '3211',
         DASHBOARD_URL: 'http://localhost:3212',
         STOREFRONT_URL: 'http://localhost:3210',

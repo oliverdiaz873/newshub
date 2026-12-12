@@ -1,0 +1,210 @@
+# Newshub — Phase 3 E2E topology (Playwright on the HOST against Docker).
+#
+# Fully independent from compose.yaml: own project name, own networks,
+# own explicitly-named volumes, own image tags. Host ports intentionally
+# match the native E2E harness (3210 storefront / 3211 api / 3212
+# dashboard) so existing specs run unchanged; PostgreSQL publishes on
+# loopback 3213. Ephemeral by design: the wrapper
+# (apps/e2e/scripts/e2e-docker.mjs) recreates everything per run and is
+# the ONLY sanctioned owner of `down -v` for THIS project:
+#   docker compose -p newshub-e2e -f compose.e2e.yaml down -v
+# Never run that against project `newshub` (development volumes).
+name: newshub-e2e
+
+services:
+  postgres:
+    image: postgres:17.11-bookworm@sha256:665dc7b37ac52a17e298511414c21d23ffa4e6a6ef6225b3e5d59c7afb35e994
+    environment:
+      POSTGRES_USER: ${E2E_POSTGRES_USER:-newshub}
+      POSTGRES_PASSWORD: ${E2E_POSTGRES_PASSWORD:?E2E_POSTGRES_PASSWORD is required (see .env.e2e.docker.example)}
+      # Hardcoded on purpose: the destructive seed may only ever target
+      # the database named newshub_e2e (global-setup asserts the same).
+      POSTGRES_DB: newshub_e2e
+    ports:
+      - "127.0.0.1:${E2E_POSTGRES_HOST_PORT:-3213}:5432"
+    volumes:
+      - newshub_e2e_pgdata:/var/lib/postgresql/data
+    networks:
+      - backend
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $${E2E_POSTGRES_USER:-newshub} -d newshub_e2e"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+      start_period: 10s
+    restart: "no"
+    security_opt:
+      - no-new-privileges:true
+
+  migrate:
+    build:
+      context: ./apps/api
+      dockerfile: Dockerfile
+      target: migrate
+    image: newshub/api:e2e-migrate
+    environment:
+      DATABASE_URL: postgresql://${E2E_POSTGRES_USER:-newshub}:${E2E_POSTGRES_PASSWORD:?E2E_POSTGRES_PASSWORD is required (see .env.e2e.docker.example)}@postgres:5432/newshub_e2e
+    depends_on:
+      postgres:
+        condition: service_healthy
+    networks:
+      - backend
+    restart: "no"
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+
+  seed:
+    build:
+      context: ./apps/api
+      dockerfile: Dockerfile
+      target: seed
+    image: newshub/api:e2e-seed
+    environment:
+      DATABASE_URL: postgresql://${E2E_POSTGRES_USER:-newshub}:${E2E_POSTGRES_PASSWORD:?E2E_POSTGRES_PASSWORD is required (see .env.e2e.docker.example)}@postgres:5432/newshub_e2e
+      # The seed guard (apps/api/src/common/seed-guard.ts) refuses
+      # production unless ALLOW_DESTRUCTIVE_SEED=true; keep it non-prod.
+      NODE_ENV: development
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+    networks:
+      - backend
+    restart: "no"
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+
+  api:
+    build:
+      context: ./apps/api
+      dockerfile: Dockerfile
+      target: runtime
+    image: newshub/api:e2e
+    init: true
+    environment:
+      NODE_ENV: production
+      PORT: "3001"
+      DATABASE_URL: postgresql://${E2E_POSTGRES_USER:-newshub}:${E2E_POSTGRES_PASSWORD:?E2E_POSTGRES_PASSWORD is required (see .env.e2e.docker.example)}@postgres:5432/newshub_e2e
+      JWT_SECRET: ${E2E_JWT_SECRET:?E2E_JWT_SECRET is required (see .env.e2e.docker.example)}
+      DASHBOARD_URL: http://localhost:3212
+      STOREFRONT_URL: http://localhost:3210
+      # Same-origin media strategy (Phase 2): cover URLs use the
+      # storefront's published origin in E2E too.
+      API_PUBLIC_URL: http://localhost:3210
+      MEDIA_DIR: /data/media
+    ports:
+      - "127.0.0.1:3211:3001"
+    volumes:
+      - newshub_e2e_media:/data/media
+    depends_on:
+      postgres:
+        condition: service_healthy
+      seed:
+        condition: service_completed_successfully
+    networks:
+      - edge
+      - backend
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3001/api/v1/health/ready').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      start_period: 15s
+    restart: "no"
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+
+  storefront:
+    build:
+      context: ./apps/storefront
+      dockerfile: Dockerfile
+      args:
+        NEXT_PUBLIC_API_URL: ${NEXT_PUBLIC_API_URL_STOREFRONT_E2E:-http://localhost:3210/api/v1}
+        NEXT_PUBLIC_SITE_URL: http://localhost:3210
+        # H-1: empty unless the E2E env file opts in.
+        NEXT_DOCKER_LOCAL_IMAGE_MODE: ${NEXT_DOCKER_LOCAL_IMAGE_MODE:-}
+    image: newshub/storefront:e2e
+    init: true
+    environment:
+      NODE_ENV: production
+      HOSTNAME: "0.0.0.0"
+      # Container port == published port (optimizer self-fetch, Phase 2).
+      PORT: "3210"
+      API_INTERNAL_URL: http://api:3001/api/v1
+    ports:
+      - "127.0.0.1:3210:3210"
+    networks:
+      - edge
+      - backend
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3210/es').then(r=>process.exit((r.ok||r.status===307)?0:1)).catch(()=>process.exit(1))"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      start_period: 20s
+    restart: "no"
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+
+  dashboard:
+    build:
+      context: ./apps/dashboard
+      dockerfile: Dockerfile
+      args:
+        NEXT_PUBLIC_API_URL: ${NEXT_PUBLIC_API_URL_DASHBOARD_E2E:-http://localhost:3211/api/v1}
+        NEXT_PUBLIC_STOREFRONT_URL: http://localhost:3210
+    image: newshub/dashboard:e2e
+    init: true
+    environment:
+      NODE_ENV: production
+      HOSTNAME: "0.0.0.0"
+      PORT: "3212"
+    ports:
+      - "127.0.0.1:3212:3212"
+    networks:
+      - edge
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3212/login').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      start_period: 20s
+    restart: "no"
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+
+volumes:
+  newshub_e2e_pgdata:
+    name: newshub_e2e_pgdata
+  newshub_e2e_media:
+    name: newshub_e2e_media
+
+networks:
+  edge:
+    name: newshub_e2e_edge
+  backend:
+    name: newshub_e2e_backend

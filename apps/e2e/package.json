@@ -7,12 +7,13 @@
   "scripts": {
     "pretest": "node scripts/pretest.cjs",
     "test": "playwright test",
+    "test:docker": "node scripts/e2e-docker.mjs",
     "mcp:start": "npx --yes @playwright/mcp@0.0.82 --config mcp.config.json",
     "type-check": "tsc --noEmit",
     "lint": "eslint"
   },
   "devDependencies": {
-    "@playwright/test": "latest",
+    "@playwright/test": "1.63.0",
     "@types/node": "^22.0.0",
     "dotenv": "^17.4.2",
     "eslint": "^9.0.0",

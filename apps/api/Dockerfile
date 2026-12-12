@@ -42,6 +42,13 @@ COPY prisma ./prisma
 USER node
 CMD ["./node_modules/.bin/prisma", "migrate", "deploy"]
 
+# --- seed: deterministic E2E/dev fixtures (compose.e2e.yaml only) ------------
+# Reuses the project's real seed script; src/ is copied because seed.ts
+# imports from src/modules/auth/password. Never used by the dev stack.
+FROM migrate AS seed
+COPY src ./src
+CMD ["./node_modules/.bin/tsx", "prisma/seed.ts"]
+
 # --- runtime: slim production image ------------------------------------------
 FROM base AS runtime
 ENV NODE_ENV=production \
