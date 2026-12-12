@@ -88,8 +88,15 @@ export interface ApiCategoryDetail {
 }
 
 export function getApiBase(): string | null {
-  const base = process.env.NEXT_PUBLIC_API_URL?.trim();
-  return base ? base.replace(/\/+$/, '') : null;
+  // Server-only split (Docker Phase 2): SSR/pre-render runs inside the
+  // container and must use the Compose-internal API origin
+  // (API_INTERNAL_URL, e.g. http://api:3001/api/v1), while browser code
+  // keeps the build-time NEXT_PUBLIC_API_URL, which is the only value
+  // reachable from a user's browser. On the host API_INTERNAL_URL is
+  // unset, so native development behavior is unchanged.
+  const base = (typeof window === 'undefined' ? process.env.API_INTERNAL_URL : undefined) ?? process.env.NEXT_PUBLIC_API_URL;
+  const trimmed = base?.trim();
+  return trimmed ? trimmed.replace(/\/+$/, '') : null;
 }
 
 async function get<T>(
