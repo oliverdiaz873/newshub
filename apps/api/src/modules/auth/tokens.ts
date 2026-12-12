@@ -7,9 +7,36 @@ export interface AccessClaims {
   role: string;
 }
 
+// Known example/placeholder secrets shipped in .env.example files and
+// docs. Rejecting these exact values (plus the `change-me` example
+// prefix) in production closes the "copied the template verbatim" hole
+// without imposing any strength policy on real, operator-chosen secrets.
+const PLACEHOLDER_SECRETS = new Set([
+  'dev-secret-change-me',
+  'change-me-in-production',
+  'change-me-local-dev-jwt-secret',
+  'change-me-e2e-jwt-secret',
+  'ci-test-secret',
+  'e2e-ci-secret',
+  'e2e-test-secret',
+]);
+
+function isPlaceholderSecret(value: string): boolean {
+  const normalized = value.toLowerCase();
+  return normalized.startsWith('change-me') || PLACEHOLDER_SECRETS.has(normalized);
+}
+
 function secret(): string {
-  const value = process.env.JWT_SECRET;
-  if (value) return value;
+  const value = process.env.JWT_SECRET?.trim();
+  if (value) {
+    if (process.env.NODE_ENV === 'production' && isPlaceholderSecret(value)) {
+      throw new Error(
+        '[auth] JWT_SECRET looks like a placeholder/example value. Refusing to run in production ' +
+          'with a known insecure secret — set a strong, unique JWT_SECRET.',
+      );
+    }
+    return value;
+  }
   if (process.env.NODE_ENV === 'production') {
     throw new Error(
       '[auth] JWT_SECRET is required in production. Refusing to boot with a known fallback secret.',

@@ -34,6 +34,36 @@ describe('auth secrets (P0-1)', () => {
     expect(() => verifyAccess('whatever')).toThrow(/JWT_SECRET is required in production/);
   });
 
+  it.each([
+    'dev-secret-change-me',
+    'change-me-in-production',
+    'change-me-local-dev-jwt-secret',
+    'change-me-e2e-jwt-secret',
+    'change-me-any-future-example',
+    'ci-test-secret',
+    'e2e-ci-secret',
+    'e2e-test-secret',
+  ])('rejects placeholder secret %j in production', (placeholder) => {
+    process.env.JWT_SECRET = placeholder;
+    process.env.NODE_ENV = 'production';
+    expect(() => signAccess(CLAIMS)).toThrow(/looks like a placeholder/);
+    expect(() => verifyAccess('whatever')).toThrow(/looks like a placeholder/);
+  });
+
+  it('accepts a strong operator-chosen secret in production', () => {
+    process.env.JWT_SECRET = 'a-strong-unique-random-secret-value';
+    process.env.NODE_ENV = 'production';
+    const token = signAccess(CLAIMS);
+    expect(verifyAccess(token)).toMatchObject(CLAIMS);
+  });
+
+  it('keeps placeholder behavior untouched outside production', () => {
+    process.env.JWT_SECRET = 'change-me-local-dev-jwt-secret';
+    process.env.NODE_ENV = 'development';
+    const token = signAccess(CLAIMS);
+    expect(verifyAccess(token)).toMatchObject(CLAIMS);
+  });
+
   it('keeps refresh tokens opaque (never JWTs)', () => {
     const raw = newRefreshToken();
     expect(raw).toMatch(/^[0-9a-f]{96}$/);
