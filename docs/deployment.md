@@ -26,6 +26,7 @@ its own branch; if not yet merged, treat that file as pending). Authority order 
 |---|---|---|
 | Local development | EXISTS, configured | Per-app `.env.example`, ports below |
 | Local Docker stack | EXISTS, configured | `compose.yaml` + `.env.docker.example` (ADR-018); loopback-only, independent volumes |
+| Local E2E (Docker) | EXISTS, configured | `compose.e2e.yaml` (project `newshub-e2e`) via `apps/e2e/scripts/e2e-docker.mjs`; Playwright runs on the host against containers on ports 3210–3213 |
 | CI (`ubuntu-latest` runners) | EXISTS, configured | `.github/workflows/ci.yml` |
 | Vercel Preview | PARTIALLY CONFIGURED | CI status reports Vercel checks; no `vercel.json` or dashboard config in repo |
 | Vercel Production | PARTIALLY CONFIGURED | Storefront default `SITE_URL` points at a `*.vercel.app` domain; no repo-side production config |

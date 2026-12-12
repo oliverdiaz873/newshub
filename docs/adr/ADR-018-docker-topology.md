@@ -277,3 +277,31 @@ without changing it.
   type-check/lint/build. **Not verified:** real Vercel deployment
   (P-4 gate) and browser-driven UI interaction; production origins,
   TLS/reverse proxy and image publishing remain deferred decisions.
+
+## Addendum — Phase 3 E2E stack (2026-12-12)
+
+`compose.e2e.yaml` is a standalone project (`newshub-e2e`) with its own
+networks and explicitly named ephemeral volumes
+(`newshub_e2e_pgdata`, `newshub_e2e_media`), publishing the native
+harness ports 3210–3212 plus PostgreSQL on loopback 3213. A new `seed`
+stage in the API Dockerfile reuses the existing `prisma/seed.ts`
+against the hard-coded `newshub_e2e` database (name guards retained);
+frontends use `:e2e` image tags because their public URLs are baked at
+build time. Playwright runs on the host: `E2E_DOCKER=1` disables its
+`webServer` and host-side migrate/seed while keeping the database-name
+assertion, so every existing spec runs unchanged against the
+containers (64/64 green including the new `docker-topology` spec that
+proves health and same-origin image optimization in a browser).
+`apps/e2e/scripts/e2e-docker.mjs` owns the lifecycle: port/env
+preflight (never kills processes), `up --build --wait`, the suite, and
+a `finally` cleanup whose `down -v` is gated on proving every declared
+volume is `newshub_e2e_*` — the development project's volumes are
+unreachable by construction. Native mode is unchanged; CI still runs
+the native flow (migration to this stack is a separate decision).
+Audit corrections: cleanup now runs on **every** failure path
+(exceptions instead of `process.exit` inside the `try`, so a partial
+`compose up` failure also cleans up), `SIGINT`/`SIGTERM` stop the
+current step and clean up exactly once before exiting 130/143, spawn
+and cleanup failures propagate to the wrapper's exit code without
+masking the Playwright result, and `.env.e2e.docker` precedence over
+the process environment is warned about by variable name.

@@ -97,6 +97,39 @@ docker compose --env-file .env.docker ps   # all services healthy
 - The E2E harness still runs on the host against native dev servers
   (ports 3210–3212) and is unaffected by the Docker stack.
 
+### E2E against Docker (Phase 3)
+
+Playwright can run against the containerized stack instead of booting
+dev servers. The E2E compose project (`newshub-e2e`) is fully isolated
+from the development stack (own PostgreSQL volume, media volume,
+networks and image tags) and publishes the same harness ports:
+
+```powershell
+cp .env.e2e.docker.example .env.e2e.docker   # test credentials, gitignored
+cd apps/e2e && npm ci
+npm run test:docker            # wrapper: preflight → compose up --wait → test → cleanup
+npm run test:docker -- tests/auth.spec.ts   # single spec
+```
+
+The wrapper (`scripts/e2e-docker.mjs`) refuses to start if ports
+3210–3213 are busy (it never kills processes; the probe is a
+best-effort diagnostic — Compose's own bind is authoritative), always
+targets project `newshub-e2e` with `compose.e2e.yaml`, and removes
+**only** that project's volumes in its cleanup after verifying every
+volume is named `newshub_e2e_*` — the development volumes
+(`newshub_pgdata`, `newshub_media`) cannot be affected. Cleanup runs
+on every exit path, including a partially-failed `compose up`;
+interactive `SIGINT`/`SIGTERM` stop the current step, run the same
+cleanup once, and exit 130/143 (a second signal during cleanup is
+logged and ignored; programmatic kills in console-less Windows
+sessions may bypass handlers — the next run's port preflight detects
+any residue). A cleanup failure is reported separately and turns the run
+non-zero without masking the original Playwright result. Values in
+`.env.e2e.docker` take precedence over the process environment for
+the test process (conflicts are warned about by name only). Set
+`E2E_DOCKER_KEEP_STACK=1` to keep the stack up for debugging. The
+native `npm test` flow is unchanged.
+
 Stop everything (data volumes are kept):
 
 ```bash
