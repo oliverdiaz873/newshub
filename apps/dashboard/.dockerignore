@@ -1,0 +1,10 @@
+# Host artifacts and secrets must never enter the build context.
+.git
+.env
+.env.*
+!.env.example
+node_modules
+.next
+next-env.d.ts
+tsconfig.tsbuildinfo
+*.log
