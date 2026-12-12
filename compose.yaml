@@ -1,5 +1,14 @@
-# Newshub — Phase 1 Docker topology (PostgreSQL + API + one-shot migrate).
-# Frontends arrive in Phase 2; see docs/adr/ADR-018-docker-topology.md.
+# Newshub — Docker topology (Phase 1: PostgreSQL + API + migrate;
+# Phase 2: Storefront + Dashboard). See docs/adr/ADR-018-docker-topology.md
+# and docs/docker/phase-2-plan.md.
+#
+# Behavior notes (Phase 2):
+# - Every `up` re-runs the one-shot `migrate` service (idempotent
+#   `migrate deploy`; no pending migrations = no-op). The API waits for
+#   its successful completion before starting.
+# - postgres/api/frontends use `restart: unless-stopped`: after Docker
+#   Desktop restarts, previously running services come back on their own.
+#   Use `docker compose stop` for a deliberate, lasting stop.
 #
 # Usage (environment is always explicit, never auto-loaded):
 #   docker compose --env-file .env.docker run --rm migrate   # one-shot, on demand
@@ -83,13 +92,17 @@ services:
       JWT_SECRET: ${JWT_SECRET:?JWT_SECRET is required (see .env.docker.example)}
       JWT_ACCESS_TTL_MIN: ${JWT_ACCESS_TTL_MIN:-15}
       REFRESH_TTL_DAYS: ${REFRESH_TTL_DAYS:-7}
-      # Browser-reachable CORS origins; Phase 1 serves no frontends yet.
-      DASHBOARD_URL: ${DASHBOARD_URL:-http://localhost:3002}
-      STOREFRONT_URL: ${STOREFRONT_URL:-http://localhost:3000}
-      # Derived from the published host port so overriding API_HOST_PORT can
-      # never desync the public origin. An explicit API_PUBLIC_URL (real
-      # public origin in production) always wins when set.
-      API_PUBLIC_URL: ${API_PUBLIC_URL:-http://localhost:${API_HOST_PORT:-3001}}
+      # Browser-reachable CORS origins, derived from the published
+      # frontend ports (explicit values always win, e.g. production).
+      DASHBOARD_URL: ${DASHBOARD_URL:-http://localhost:${DASHBOARD_HOST_PORT:-3002}}
+      STOREFRONT_URL: ${STOREFRONT_URL:-http://localhost:${STOREFRONT_HOST_PORT:-3000}}
+      # Phase 2 same-origin media strategy (spike-validated): cover URLs
+      # use the STOREFRONT's published origin, so the browser, dashboard
+      # previews and the storefront image optimizer all reach them via the
+      # storefront's /api/v1 rewrite to this API. Derived from
+      # STOREFRONT_HOST_PORT so they can never desync; an explicit
+      # API_PUBLIC_URL (real public origin in production) always wins.
+      API_PUBLIC_URL: ${API_PUBLIC_URL:-http://localhost:${STOREFRONT_HOST_PORT:-3000}}
       # Persistent media volume (never the host's apps/api/storage).
       MEDIA_DIR: /data/media
     ports:
@@ -119,6 +132,98 @@ services:
     # (apps/api/src/modules/scheduling), so replicas would duplicate work.
     deploy:
       replicas: 1
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+
+  storefront:
+    build:
+      context: ./apps/storefront
+      dockerfile: Dockerfile
+      args:
+        # Browser-reachable SAME-ORIGIN API base (spike-validated B-lite):
+        # the browser calls the storefront's own published origin and the
+        # Next rewrite proxies /api/v1 to the internal API. SSR bypasses
+        # this via the runtime-only API_INTERNAL_URL below.
+        NEXT_PUBLIC_API_URL: ${NEXT_PUBLIC_API_URL_STOREFRONT:-http://localhost:${STOREFRONT_HOST_PORT:-3000}/api/v1}
+        NEXT_PUBLIC_SITE_URL: ${NEXT_PUBLIC_SITE_URL:-http://localhost:${STOREFRONT_HOST_PORT:-3000}}
+        # H-1: OFF by default. Only the local Docker env (.env.docker,
+        # see .env.docker.example) sets this to "true"; images built
+        # without it contain no rewrites and no SSRF-guard bypass.
+        NEXT_DOCKER_LOCAL_IMAGE_MODE: ${NEXT_DOCKER_LOCAL_IMAGE_MODE:-}
+    image: newshub/storefront:local
+    init: true
+    environment:
+      NODE_ENV: production
+      HOSTNAME: "0.0.0.0"
+      # The container port intentionally EQUALS the published host port:
+      # the image optimizer fetches same-origin media URLs
+      # (http://localhost:<port>/api/v1/media/...) from inside this
+      # container, where "localhost:<port>" must be this server itself.
+      PORT: ${STOREFRONT_HOST_PORT:-3000}
+      # Server-only (no NEXT_PUBLIC_ prefix): read at runtime by SSR code
+      # in src/lib/api.ts; never inlined into browser bundles.
+      API_INTERNAL_URL: http://api:3001/api/v1
+    ports:
+      - "127.0.0.1:${STOREFRONT_HOST_PORT:-3000}:${STOREFRONT_HOST_PORT:-3000}"
+    # No depends_on api: the storefront starts without the API (it
+    # degrades to its documented fallback/error semantics per route).
+    networks:
+      # backend: reach `api` for SSR + the /api/v1 rewrite. edge: publish.
+      - edge
+      - backend
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:'+(process.env.PORT||'3000')+'/es').then(r=>process.exit((r.ok||r.status===307)?0:1)).catch(()=>process.exit(1))"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      start_period: 20s
+    restart: unless-stopped
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+
+  dashboard:
+    build:
+      context: ./apps/dashboard
+      dockerfile: Dockerfile
+      args:
+        # Browser-only client: baked public API origin, reachable from
+        # the user's browser on the host (published API port).
+        NEXT_PUBLIC_API_URL: ${NEXT_PUBLIC_API_URL_DASHBOARD:-http://localhost:${API_HOST_PORT:-3001}/api/v1}
+        NEXT_PUBLIC_STOREFRONT_URL: ${NEXT_PUBLIC_STOREFRONT_URL:-http://localhost:${STOREFRONT_HOST_PORT:-3000}}
+    image: newshub/dashboard:local
+    init: true
+    environment:
+      NODE_ENV: production
+      HOSTNAME: "0.0.0.0"
+      PORT: ${DASHBOARD_HOST_PORT:-3002}
+    ports:
+      - "127.0.0.1:${DASHBOARD_HOST_PORT:-3002}:${DASHBOARD_HOST_PORT:-3002}"
+    # No depends_on api: the dashboard shell/login render without the API;
+    # only authenticated data calls need it (browser-side).
+    networks:
+      # edge only: the dashboard server never calls the API (browser does).
+      - edge
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:'+(process.env.PORT||'3002')+'/login').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      start_period: 20s
+    restart: unless-stopped
     cap_drop:
       - ALL
     security_opt:
