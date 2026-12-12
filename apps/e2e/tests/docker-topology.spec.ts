@@ -16,6 +16,10 @@ const PNG = Buffer.from(
 );
 
 test('docker topology: api ready, uploaded media optimizes through the storefront', async () => {
+  // This spec proves the Docker topology (B-lite same-origin optimizer
+  // path). In native mode there is no rewrite and no same-origin media
+  // route, so it only runs against the compose.e2e.yaml stack.
+  test.skip(process.env.E2E_DOCKER !== '1', 'Docker topology only runs in E2E_DOCKER=1 mode');
   const ready = await fetch(`${API}/health/ready`);
   expect(ready.ok).toBe(true);
 
