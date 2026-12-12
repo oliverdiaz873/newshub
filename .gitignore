@@ -6,4 +6,5 @@ dist
 *.tsbuildinfo
 .env*
 !.env.example
+!.env.docker.example
 apps/e2e/test-results/
