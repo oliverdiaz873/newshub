@@ -66,6 +66,43 @@ Port map (dev vs E2E are intentionally different):
 | Dashboard | `:3002` | `:3212` |
 | Storefront | `:3000` | `:3210` |
 
+## Docker (full stack, optional)
+
+The native flow above stays the primary development mode. Docker runs
+the same stack in containers (PostgreSQL 17 + API + Storefront +
+Dashboard) for reproducibility and deployment parity; it never touches
+the native PostgreSQL or `apps/api/storage` on the host.
+
+```bash
+cp .env.docker.example .env.docker   # local placeholders only, gitignored
+docker compose --env-file .env.docker up -d --build
+docker compose --env-file .env.docker ps   # all services healthy
+```
+
+- Ports publish on loopback only and are parameterized in
+  `.env.docker` (`POSTGRES_HOST_PORT=55433`, `API_HOST_PORT`,
+  `STOREFRONT_HOST_PORT`, `DASHBOARD_HOST_PORT`). If the native stack
+  owns 3000–3002, pick free alternatives there — origins and public
+  URLs derive from them in `compose.yaml`.
+- Every `up` re-runs the one-shot `migrate` service (`prisma migrate
+  deploy` against the Docker database only; idempotent). The API waits
+  for it to succeed. Seeds never run automatically.
+- Data lives in the named volumes `newshub_pgdata` and `newshub_media`.
+  **Never run `docker compose down -v` on this project** — it destroys
+  them. Plain `down` (or `stop`) keeps the data.
+- `NEXT_DOCKER_LOCAL_IMAGE_MODE=true` in `.env.docker` enables the
+  storefront's local same-origin API/media routing at image build time.
+  It is a local-development-only setting; production builds must not
+  set it (see `docs/docker/phase-2-plan.md` §14 and ADR-018).
+- The E2E harness still runs on the host against native dev servers
+  (ports 3210–3212) and is unaffected by the Docker stack.
+
+Stop everything (data volumes are kept):
+
+```bash
+docker compose --env-file .env.docker down
+```
+
 ## Database
 
 ```bash

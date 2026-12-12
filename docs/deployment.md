@@ -25,6 +25,7 @@ its own branch; if not yet merged, treat that file as pending). Authority order 
 | Environment | Status | Evidence |
 |---|---|---|
 | Local development | EXISTS, configured | Per-app `.env.example`, ports below |
+| Local Docker stack | EXISTS, configured | `compose.yaml` + `.env.docker.example` (ADR-018); loopback-only, independent volumes |
 | CI (`ubuntu-latest` runners) | EXISTS, configured | `.github/workflows/ci.yml` |
 | Vercel Preview | PARTIALLY CONFIGURED | CI status reports Vercel checks; no `vercel.json` or dashboard config in repo |
 | Vercel Production | PARTIALLY CONFIGURED | Storefront default `SITE_URL` points at a `*.vercel.app` domain; no repo-side production config |
@@ -53,8 +54,13 @@ dashboard development on `:3002` must override `DASHBOARD_URL`
 - Local user-space instance on port **`5433`** (non-default), three
   databases: `newshub_dev`, `newshub_test`, `newshub_e2e`
   (`apps/api/.env.example`, `apps/e2e/.env.example`).
-- Not containerized in-repo (no Docker files); connection via Prisma
-  `DATABASE_URL` / `TEST_DATABASE_URL`.
+- A containerized alternative exists in-repo (Phase 1+2, ADR-018):
+  `compose.yaml` runs PostgreSQL 17.11 + API + Storefront + Dashboard
+  with named volumes (`newshub_pgdata`, `newshub_media`), loopback-only
+  published ports (PostgreSQL on `127.0.0.1:55433` by default), and a
+  one-shot `migrate` service. It is independent of the user-space
+  instance above and never touches its data. The native instance
+  remains the primary development database.
 - CI differs intentionally: PostgreSQL installed via `apt` on port
   **`5432`** with databases `newshub_test` / `newshub_e2e`
   (`ci.yml`). Local vs CI ports are not unified and not tabulated
@@ -182,7 +188,13 @@ rollback exists.
   from the repository.
 - CI and local PostgreSQL ports differ (`5432` vs `5433`) without a
   shared environments table (this document now serves as the record).
-- Frontends have no health/readiness endpoints.
+- Frontends have no health/readiness endpoints (Docker healthchecks
+  probe `/es` and `/login` instead).
+- Vercel compatibility of the new `output: 'standalone'` config is not
+  yet verified by a real deployment (gate P-4 in
+  `docs/docker/phase-2-plan.md`); native builds pass and all
+  Docker-only behavior is behind `NEXT_DOCKER_LOCAL_IMAGE_MODE`, which
+  Vercel builds never set.
 - `DASHBOARD_URL` default targets the E2E origin; local dev must
   override it (fragile if forgotten).
 
@@ -197,6 +209,10 @@ rollback exists.
   `apps/api/src/health/health.controller.ts`
 - `apps/storefront/next.config.ts`,
   `apps/storefront/src/shared/config/site.ts`
+- `compose.yaml`, `.env.docker.example`, `apps/api/Dockerfile`,
+  `apps/storefront/Dockerfile`, `apps/dashboard/Dockerfile`,
+  `docs/adr/ADR-018-docker-topology.md`,
+  `docs/docker/phase-2-plan.md`
 - `apps/e2e/playwright.config.ts`, `apps/e2e/global-setup.ts`,
   `apps/e2e/scripts/pretest.cjs`
 - `docs/getting-started.md`,

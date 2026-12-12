@@ -10,9 +10,14 @@ Refs: `compose.yaml`, `apps/api/Dockerfile`, `apps/api/.dockerignore`,
 `apps/api/src/modules/media/cover-url.ts`, `apps/storefront/src/lib/api.ts`,
 `apps/dashboard/shared/api/config.ts`
 
-> Status note: the Phase 1 subset (PostgreSQL, API image, one-shot migrate,
-> compose base) is implemented and validated. The Next.js communication
-> proposal is evidenced by spike but **not yet implemented** (Phase 2).
+> Status note: Phase 1 (PostgreSQL, API image, one-shot migrate) is
+> committed. Phase 2 (Storefront + Dashboard standalone images, Compose
+> integration, controlled media migration) is implemented on
+> `feat/docker-phase-1` and validated locally (see the Phase 2 addendum
+> at the end of this ADR); the same-origin media strategy below was
+> spike-decided, not assumed. Still **not verified**: the real Vercel
+> deployment (no Vercel config exists in-repo; gate pending) and a
+> browser-driven UI pass (network paths proven via curl).
 > Per `docs/adr/README.md`, only Oliver can move this ADR to `Accepted`.
 
 ## Context
@@ -50,13 +55,16 @@ Constraints coming from the code (verified, not assumed):
 | `postgres` | `postgres:17.11-bookworm@sha256:665dc7b3…` | 5432 | `127.0.0.1:55433` (dev only) | `backend` |
 | `migrate` | `newshub/api:migrate` (Dockerfile target) | — | — | `backend` |
 | `api` | `newshub/api:local` (runtime target) | 3001 | `127.0.0.1:${API_HOST_PORT:-3001}` | `edge`, `backend` |
+| `storefront` | `newshub/storefront:local` (standalone) | = published port | `127.0.0.1:${STOREFRONT_HOST_PORT:-3000}` | `edge`, `backend` |
+| `dashboard` | `newshub/dashboard:local` (standalone) | = published port | `127.0.0.1:${DASHBOARD_HOST_PORT:-3002}` | `edge` only |
 
 - Project name is pinned (`name: newshub`) and volumes use exact
   machine-unique names `newshub_pgdata` / `newshub_media`, so the saved
   state survives worktree changes.
 - `backend` is deliberately **not** `internal: true` (webhook egress).
   PostgreSQL publishes nothing there; its only host publication is the
-  loopback dev port. `edge` is reserved for Phase 2 frontends.
+  loopback dev port. Phase 2 frontends publish on `edge` (loopback only);
+  the dashboard joins `edge` only, since its server never calls the API.
 - The API image is multi-stage from `node:24-bookworm-slim` pinned by
   digest `sha256:115c0283…`: lockfile install (`npm ci`) → in-image
   `prisma generate` → the project's real build (`tsc -p
@@ -122,7 +130,7 @@ unchanged and still governs any manual seed.
   only (no `*_FILE` support), so Compose `secrets:` provide no benefit
   without an entrypoint shim; that decision is deferred, not faked.
 
-### API ↔ Next.js communication (spike result, Phase 2 proposal)
+### API ↔ Next.js communication (Phase 2 as implemented)
 
 Risk identified in audit: `NEXT_PUBLIC_API_URL` is consumed by the
 browser **and** by Next.js server code, but the two contexts need
@@ -147,22 +155,39 @@ dockerized):
 3. **Host addressing works.** The published loopback port answered from
    the host, which is exactly the browser's path.
 
-Proposal for Phase 2 (not yet implemented, needs its own approval):
+Implemented in Phase 2 (spike-decided B-lite same-origin strategy):
 
-- Keep `NEXT_PUBLIC_API_URL` as the **browser** URL, supplied per
+- `NEXT_PUBLIC_API_URL` remains the **browser** URL, supplied per
   environment as a build-arg (images are therefore environment-specific
-  by construction).
-- Add a **server-only** internal base (e.g. `API_INTERNAL_URL`, not
-  `NEXT_PUBLIC_`, hence read at runtime) consulted by
-  `apps/storefront/src/lib/api.ts#getApiBase()` when
-  `typeof window === 'undefined'`. Minimal, single-file change; on the
-  host it falls back to `NEXT_PUBLIC_API_URL`, so the native flow is
-  unchanged.
-- `API_PUBLIC_URL` remains the browser/optimizer-facing absolute origin
-  used to build cover URLs (`cover-url.ts`). In production it must be
-  the public origin; locally the image-optimizer path needs the Phase 2
-  spike follow-up because Next's production SSRF guard blocks local IPs
-  (`apps/storefront/next.config.ts:39`).
+  by construction). For the local Docker stack the storefront's baked
+  value is its **own published origin** (`NEXT_PUBLIC_API_URL_STOREFRONT`
+  host override in Compose), proxied to the API by the rewrite below.
+- Server-only split implemented in
+  `apps/storefront/src/lib/api.ts#getApiBase()`: SSR/pre-render consults
+  runtime-only `API_INTERNAL_URL` (`http://api:3001/api/v1` in Compose),
+  browser code keeps `NEXT_PUBLIC_API_URL`. On the host
+  `API_INTERNAL_URL` is unset, so native development is unchanged. The
+  dashboard has no server-side API calls (verified by grep; its only
+  fetch layer is a client module), so it intentionally has no internal
+  base. `API_INTERNAL_URL` is a runtime Compose env only — it is **not**
+  set in the storefront builder stage (audit M-4).
+- Image optimizer (the hard part, spike-proven): cover URLs are built
+  from `API_PUBLIC_URL`, which locally derives from
+  `STOREFRONT_HOST_PORT` — the storefront's own origin. Browser,
+  dashboard previews and the optimizer all fetch
+  `http://localhost:<storefrontPort>/api/v1/media/...`; inside the
+  storefront container that is itself (container `PORT` equals the
+  published port), and its `/api/v1/*` rewrite proxies to `api:3001`.
+  Both the rewrite and the optimizer's local-IP allowance are gated by
+  build env `NEXT_DOCKER_LOCAL_IMAGE_MODE=true`, which **only** the
+  local Docker env sets (Compose passes it empty by default; native and
+  Vercel builds never set it — verified: a native build's
+  routes-manifest contains no internal rewrite). Rejected with evidence:
+  `host.docker.internal` as public origin (unresolvable from the Windows
+  host) and plain `localhost` upstreams (optimizer HTTP 400 in
+  production mode, SSRF guard).
+- `API_PUBLIC_URL` in production remains the real public API origin;
+  with it, none of the Docker-local machinery activates.
 
 Rejected alternatives: baking `http://api:3001/...` into
 `NEXT_PUBLIC_API_URL` (breaks every browser fetch); `host.docker.internal`
@@ -198,8 +223,13 @@ with leader election — explicitly out of scope and premature today.
 
 - Frontend images are environment-specific due to build-time inlining;
   Phase 2 must tag accordingly and never reuse a dev image in production.
-- The storefront image optimizer fetching `API_PUBLIC_URL` covers from
-  inside a container (local-IP SSRF guard) is unverified until Phase 2.
+- The storefront image optimizer works locally via the same-origin
+  rewrite (proven), but the container `PORT` must equal the published
+  host port for its self-fetch; overriding only one side breaks images
+  (documented in `compose.yaml`).
+- Vercel compatibility of `output: 'standalone'` is **not verified**
+  (gate P-4): native builds pass and Docker-only config is flag-gated,
+  but no Vercel deployment has been run from this branch.
 - `cap_drop: [ALL]` is applied to app services; PostgreSQL keeps default
   capabilities because its entrypoint manages data-directory ownership.
   `read_only: true` is deliberately **not** enabled until write needs
@@ -216,6 +246,34 @@ with leader election — explicitly out of scope and premature today.
 ## Consequences
 
 Phase 1 delivers an independently verifiable database + API slice with
-the native environment untouched. Phase 2 (frontends + media population)
-can proceed against a stable network/volume/migration contract; the
-spike proposal above is its gating decision.
+the native environment untouched. Phase 2 (frontends + media population,
+addendum below) builds on that stable network/volume/migration contract
+without changing it.
+
+## Addendum — Phase 2 as implemented (2026-12-12)
+
+- Storefront and Dashboard run as standalone-output images
+  (`output: 'standalone'` in both `next.config.ts`; `public/` +
+  `.next/static` copied into the runtime stage; sharp is already in both
+  lockfiles transitively, no new dependency). Native builds still pass
+  with the new config; no Docker-internal URL is baked into native builds.
+- Compose: frontends publish loopback-only on parameterized ports
+  (`127.0.0.1`, defaults 3000/3002), join `edge` (storefront also
+  `backend` for SSR/rewrite), non-root, `init`, `cap_drop` ALL,
+  healthchecks (`/es`, `/login`), and **no** `depends_on` the API (both
+  apps start without it; degradation semantics are the apps' own).
+- Media: the four host files in `apps/api/storage` were copied into
+  `newshub_media` with no-clobber semantics after baseline hash
+  verification; destination SHA256s match byte-for-byte, ownership is
+  `node:node`, originals untouched. No database dump was imported
+  (P-5: empty Docker databases; one fixture article/user exists in the
+  Docker DB only, created for validation).
+- Host-override variables are symmetric and explicit:
+  `NEXT_PUBLIC_API_URL_STOREFRONT` / `NEXT_PUBLIC_API_URL_DASHBOARD`;
+  the in-app `NEXT_PUBLIC_*` names are unchanged.
+- Verified locally: full-stack health, SSR `/es`+`/en` with API data,
+  client search via same-origin, optimizer 200 resized, login/refresh
+  via the published API, persistence across restart, native
+  type-check/lint/build. **Not verified:** real Vercel deployment
+  (P-4 gate) and browser-driven UI interaction; production origins,
+  TLS/reverse proxy and image publishing remain deferred decisions.
