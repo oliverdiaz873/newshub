@@ -1,0 +1,76 @@
+# Newshub — Production override (Phase 4). NOT a standalone file: merge
+# with the base compose.yaml, which owns the service definitions:
+#
+#   docker compose -p newshub-prod -f compose.yaml -f compose.prod.yaml \
+#     --env-file .env.production up -d --build
+#
+# Design (provider-agnostic, single Docker host):
+# - PostgreSQL publishes NOTHING; only the API/migrate/seed-less stack
+#   reaches it on the backend network.
+# - API and frontends publish on LOOPBACK only (ports parameterized by
+#   the same *_HOST_PORT variables as development). A reverse proxy —
+#   on the host or a future Docker service, operator's choice — is the
+#   intended public entrypoint and forwards to these loopback ports.
+#   Nothing here terminates TLS; see docs/deployment.md "Production".
+# - NEXT_DOCKER_LOCAL_IMAGE_MODE is forced OFF: production images get
+#   no same-origin rewrite and no optimizer SSRF-upstream bypass.
+# - Public origins and baked NEXT_PUBLIC_* values are REQUIRED from
+#   .env.production (Compose fails fast otherwise) — there are no
+#   localhost defaults to accidentally deploy.
+# - Volumes are production-named and independent from development;
+#   migrating data dev→prod is a backup/restore operation (runbook),
+#   never volume sharing.
+name: newshub-prod
+
+services:
+  postgres:
+    ports: !override []
+    volumes: !override
+      - newshub_prod_pgdata:/var/lib/postgresql/data
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:-newshub_prod}
+
+  migrate:
+    environment:
+      DATABASE_URL: postgresql://${POSTGRES_USER:-newshub}:${POSTGRES_PASSWORD:?POSTGRES_PASSWORD is required (see .env.production.example)}@postgres:5432/${POSTGRES_DB:-newshub_prod}
+
+  api:
+    image: newshub/api:prod
+    ports: !override
+      - "127.0.0.1:${API_HOST_PORT:-3001}:3001"
+    volumes: !override
+      - newshub_prod_media:/data/media
+    environment:
+      DATABASE_URL: postgresql://${POSTGRES_USER:-newshub}:${POSTGRES_PASSWORD:?POSTGRES_PASSWORD is required (see .env.production.example)}@postgres:5432/${POSTGRES_DB:-newshub_prod}
+      # Required public origins (no localhost fallbacks in production):
+      API_PUBLIC_URL: ${API_PUBLIC_URL:?API_PUBLIC_URL is required in production (see .env.production.example)}
+      DASHBOARD_URL: ${DASHBOARD_URL:?DASHBOARD_URL is required in production (see .env.production.example)}
+      STOREFRONT_URL: ${STOREFRONT_URL:?STOREFRONT_URL is required in production (see .env.production.example)}
+      # Set to "true" ONLY when exactly one trusted reverse proxy sits
+      # in front of the API (see docs/deployment.md).
+      TRUST_PROXY: ${TRUST_PROXY:-}
+
+  storefront:
+    image: newshub/storefront:prod
+    build:
+      args:
+        NEXT_PUBLIC_API_URL: ${NEXT_PUBLIC_API_URL_STOREFRONT:?NEXT_PUBLIC_API_URL_STOREFRONT is required in production (public API base, e.g. https://api.example.com/api/v1)}
+        NEXT_PUBLIC_SITE_URL: ${NEXT_PUBLIC_SITE_URL:?NEXT_PUBLIC_SITE_URL is required in production}
+        NEXT_DOCKER_LOCAL_IMAGE_MODE: ""
+    ports: !override
+      - "127.0.0.1:${STOREFRONT_HOST_PORT:-3000}:${STOREFRONT_HOST_PORT:-3000}"
+
+  dashboard:
+    image: newshub/dashboard:prod
+    build:
+      args:
+        NEXT_PUBLIC_API_URL: ${NEXT_PUBLIC_API_URL_DASHBOARD:?NEXT_PUBLIC_API_URL_DASHBOARD is required in production (public API base, e.g. https://api.example.com/api/v1)}
+        NEXT_PUBLIC_STOREFRONT_URL: ${NEXT_PUBLIC_STOREFRONT_URL:?NEXT_PUBLIC_STOREFRONT_URL is required in production}
+    ports: !override
+      - "127.0.0.1:${DASHBOARD_HOST_PORT:-3002}:${DASHBOARD_HOST_PORT:-3002}"
+
+volumes:
+  newshub_prod_pgdata:
+    name: ${PROD_PG_VOLUME:-newshub_prod_pgdata}
+  newshub_prod_media:
+    name: ${PROD_MEDIA_VOLUME:-newshub_prod_media}

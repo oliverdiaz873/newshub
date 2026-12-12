@@ -8,4 +8,5 @@ dist
 !.env.example
 !.env.docker.example
 !.env.e2e.docker.example
+!.env.production.example
 apps/e2e/test-results/
