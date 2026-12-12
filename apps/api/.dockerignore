@@ -1,0 +1,15 @@
+# Host artifacts and secrets must never enter the build context.
+.git
+.env
+.env.*
+!.env.example
+node_modules
+dist
+coverage
+# Runtime data of the native local flow: explicitly NOT shipped in the image
+# (Phase 1 copies no real media; Docker uses the newshub_media volume).
+storage
+backups
+.tmp
+*.tsbuildinfo
+npm-debug.log
