@@ -136,6 +136,12 @@ Stop everything (data volumes are kept):
 docker compose --env-file .env.docker down
 ```
 
+For a production-shaped deployment on a single Docker host, see
+`compose.prod.yaml` + `.env.production.example` and the
+"Production (Docker, single host)" section of
+`docs/deployment.md` (external reverse proxy/TLS by design; backup
+procedure in `docs/runbooks/backup-restore.md`).
+
 ## Database
 
 ```bash

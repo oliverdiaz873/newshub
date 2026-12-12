@@ -67,6 +67,36 @@ dashboard development on `:3002` must override `DASHBOARD_URL`
   (`ci.yml`). Local vs CI ports are not unified and not tabulated
   anywhere else — this document is that tabulation.
 
+## Production (Docker, single host)
+
+`compose.prod.yaml` is an override merged over `compose.yaml`
+(project `newshub-prod`, env `.env.production` — see
+`.env.production.example`). It publishes **no** PostgreSQL port, keeps
+API/frontends on loopback for a host-level reverse proxy, forces the
+Docker-local image mode off, and requires every public origin from the
+environment. Production images use `:prod` tags and must be built with
+the production `NEXT_PUBLIC_*` values:
+
+```bash
+docker compose -p newshub-prod -f compose.yaml -f compose.prod.yaml \
+  --env-file .env.production up -d --build --wait
+```
+
+What remains external to Docker (by design — no provider assumed):
+
+- **Reverse proxy + TLS:** terminate HTTPS on the host (or a future
+  proxy service) and forward each public domain to its loopback port
+  (`www` → storefront, dashboard domain → dashboard, `api` domain →
+  API). Pass `X-Forwarded-For`/`X-Forwarded-Proto` and set
+  `TRUST_PROXY=true` **only** when exactly one trusted proxy hop sits
+  in front of the API (throttler/login limits key on the client IP).
+  No real domain/TLS has been verified yet.
+- **Backups:** follow `docs/runbooks/backup-restore.md` (Docker
+  section) — a verified dump + media copy is mandatory before any
+  migration against real data. No automation exists yet.
+- **Secrets:** `.env.production` stays on the host (gitignored);
+  `JWT_SECRET` placeholders are rejected at boot in production.
+
 ## CI
 
 Workflow `.github/workflows/ci.yml` (`pull_request` and `push` on

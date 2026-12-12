@@ -278,6 +278,29 @@ without changing it.
   (P-4 gate) and browser-driven UI interaction; production origins,
   TLS/reverse proxy and image publishing remain deferred decisions.
 
+## Addendum — Phase 4 production preparation (2026-12-12)
+
+`compose.prod.yaml` is an override merged over the base file
+(`-f compose.yaml -f compose.prod.yaml --env-file .env.production`):
+PostgreSQL publishes no port, API/frontends bind loopback only for a
+host-level reverse proxy (TLS termination is external by design — no
+provider assumed), the Docker-local image mode is forced off, public
+origins and baked `NEXT_PUBLIC_*` values are required from the
+environment, and volumes are production-named
+(`newshub_prod_pgdata`/`newshub_prod_media`, overridable for test
+stacks). Two small API changes: production boot rejects known
+placeholder `JWT_SECRET` values (dev/test behavior unchanged,
+unit-tested), and Express `trust proxy` (one hop) activates only with
+`TRUST_PROXY=true`. A backup/restore drill against the simulated
+production stack (pg_dump via exec, media copy, SHA-256 both sides,
+restore into an ephemeral scratch PostgreSQL: 15 migrations / 22
+tables verified) is documented in `docs/runbooks/backup-restore.md`;
+taking that backup before any migration against real data is now the
+mandatory rule. Verified: simulated-production smoke (health, SSR,
+login with `Secure` cookie, CORS, media upload) and the full Docker
+E2E suite (64/64) on the final code. Still external by design: real
+domains/DNS/certificates and the hosting choice itself.
+
 ## Addendum — Phase 3 E2E stack (2026-12-12)
 
 `compose.e2e.yaml` is a standalone project (`newshub-e2e`) with its own
