@@ -62,6 +62,13 @@ function assertE2eDatabase(url: string | undefined): asserts url is string {
  */
 async function globalSetup() {
   assertE2eDatabase(E2E_DB);
+  // Phase 3 Docker mode: compose.e2e.yaml owns migrate + seed against
+  // its ephemeral PostgreSQL. The name guard above still runs (fail
+  // fast on any misconfiguration); the destructive steps below are
+  // skipped so nothing is ever provisioned from the host in this mode.
+  if (process.env.E2E_DOCKER === '1') {
+    return;
+  }
   // Sensitive: must come from the environment (same value as
   // playwright.config.ts boots the API with). No fallback in code.
   const jwt = process.env.E2E_JWT_SECRET;

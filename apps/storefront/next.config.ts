@@ -26,8 +26,25 @@ function mediaRemotePattern() {
 
 const mediaPattern = mediaRemotePattern();
 
+/**
+ * Docker-local same-origin mode (Phase 2, spike-validated): only builds
+ * that set NEXT_DOCKER_LOCAL_IMAGE_MODE=true (the local Docker images)
+ * proxy /api/v1 to the internal API origin and allow the image optimizer
+ * to fetch same-origin media. Native dev and Vercel/production builds
+ * never set it, so their configuration and behavior are unchanged.
+ */
+const dockerLocalImageMode = process.env.NEXT_DOCKER_LOCAL_IMAGE_MODE === 'true';
+
 const nextConfig: NextConfig = {
+  output: 'standalone',
   reactStrictMode: true,
+  ...(dockerLocalImageMode
+    ? {
+        async rewrites() {
+          return [{ source: '/api/v1/:path*', destination: `${process.env.API_INTERNAL_URL ?? 'http://api:3001/api/v1'}/:path*` }];
+        },
+      }
+    : {}),
   ...(mediaPattern
     ? {
         images: {
@@ -36,7 +53,7 @@ const nextConfig: NextConfig = {
           // private IP blocked by the optimizer SSRF guard
           // (fetchExternalImage → E394 '"url" parameter is not allowed').
           // Production serves media from a public host, guard stays on.
-          dangerouslyAllowLocalIP: process.env.NODE_ENV !== 'production',
+          dangerouslyAllowLocalIP: process.env.NODE_ENV !== 'production' || dockerLocalImageMode,
         },
       }
     : {}),

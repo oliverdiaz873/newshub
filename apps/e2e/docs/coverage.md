@@ -3,9 +3,14 @@
 > Artefacto de trazabilidad, no de metodología. La metodología general de
 > auditoría E2E se mantiene fuera del repositorio; este archivo registra
 > únicamente el estado real de cobertura de Newshub a la fecha de la última
-> validación: **suite 57 tests** (56/57 en corrida completa; el único
-> fallo, `opinions.spec.ts`, es flake preexistente de timing que pasa
-> aislado), `type-check` y `lint` verdes, `git diff --check` limpio.
+> validación: **suite 64 tests verdes contra el stack Docker sobre el
+> código definitivo** (re-ejecución completa vía `npm run test:docker`
+> tras las correcciones de auditoría del wrapper, proyecto
+> `newshub-e2e`, 63 existentes + `docker-topology`; exit 0), `type-check`
+> y `lint` verdes. En modo nativo el
+> último estado conocido es el mismo conjunto de specs contra dev
+> servers (ver §1); un flake de timing en `opinions.spec.ts` está
+> documentado como preexistente (pasa aislado).
 
 ## 1. Scope
 
@@ -73,7 +78,17 @@ Estados: `Cubierto` · `Parcial` · `Explorado (MCP)` · `Excluido intencional`.
 | Overview | Bajo | KPIs y cola (Tier 1) | E2E | `analytics.spec.ts` | Cubierto |
 | Settings | Bajo | Prefs; density/previewLang | E2E | Prefs en `review-approval.spec.ts`; resto sin test | Parcial |
 
-## 3. Escenarios E2E implementados (`apps/e2e/tests/`, 20 specs, 63 tests)
+## 3. Escenarios E2E implementados (`apps/e2e/tests/`, 21 specs, 64 tests)
+
+Modo Docker (Fase 3): `npm run test:docker` levanta
+`compose.e2e.yaml` (PostgreSQL efímero `newshub_e2e`, migrate + seed
+reutilizando `prisma/seed.ts`, API/frontends standalone en 3210–3212)
+y Playwright corre en el host con `E2E_DOCKER=1` (sin webServer ni
+provisión local; la aserción de nombre de BD se conserva). El nuevo
+`docker-topology.spec.ts` prueba `/health/ready`, la subida de media y
+su optimización vía el origen same-origin del storefront. La limpieza
+(`down -v`) está acotada al proyecto `newshub-e2e` por el wrapper
+(`scripts/e2e-docker.mjs`). El modo nativo no cambia.
 
 Base previa (13): `auth`, `articles`, `opinions`, `categories`, `authors`,
 `media`, `permissions`, `planning`, `publishing`, `review-approval`,

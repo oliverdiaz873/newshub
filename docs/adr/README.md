@@ -13,6 +13,7 @@ Decision log for Newshub. Source templates live in
 | ADR-014 | History skips no-op PATCH | Proposed | 2026-10-01 | — |
 | ADR-015 | Revision restore on archived content preserves status | Proposed | 2026-10-01 | — |
 | ADR-016 | Revision restore rejects dangling snapshot relations (422) | Proposed | 2026-10-01 | — |
+| ADR-018 | Docker topology (Phase 1: PostgreSQL + API) | Proposed | 2026-12-12 | — |
 
 ## Status Legend
 

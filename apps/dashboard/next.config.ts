@@ -1,6 +1,9 @@
 import type { NextConfig } from 'next';
 
 const nextConfig: NextConfig = {
+  // Docker Phase 2: minimal standalone server for the container image.
+  // Ignored by `next dev` and by Vercel's build pipeline.
+  output: 'standalone',
   reactStrictMode: true,
   /**
    * H5 web audit: the admin dashboard must never be framed (clickjacking

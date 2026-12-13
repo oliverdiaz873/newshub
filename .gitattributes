@@ -1,0 +1,3 @@
+# Docker entrypoint/init scripts run under Linux: LF is mandatory even when
+# checked out on Windows (CRLF would break the interpreter line).
+infrastructure/docker/**/*.sh text eol=lf

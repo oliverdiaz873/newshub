@@ -1,0 +1,248 @@
+# Newshub — Docker topology (Phase 1: PostgreSQL + API + migrate;
+# Phase 2: Storefront + Dashboard). See docs/adr/ADR-018-docker-topology.md
+# and docs/docker/phase-2-plan.md.
+#
+# Behavior notes (Phase 2):
+# - Every `up` re-runs the one-shot `migrate` service (idempotent
+#   `migrate deploy`; no pending migrations = no-op). The API waits for
+#   its successful completion before starting.
+# - postgres/api/frontends use `restart: unless-stopped`: after Docker
+#   Desktop restarts, previously running services come back on their own.
+#   Use `docker compose stop` for a deliberate, lasting stop.
+#
+# Usage (environment is always explicit, never auto-loaded):
+#   docker compose --env-file .env.docker run --rm migrate   # one-shot, on demand
+#   docker compose --env-file .env.docker up -d api          # runs migrate first,
+#                                                            # api waits for success
+#   docker compose --env-file .env.docker down        # NEVER `down -v` here:
+#                                                     # it destroys newshub_pgdata
+name: newshub
+
+services:
+  postgres:
+    # Pinned by digest (verified with `docker buildx imagetools inspect
+    # postgres:17.11-bookworm`); minor parity with the local 17.11 instance.
+    # Update policy: bump tag+digest together, never float on `17`.
+    image: postgres:17.11-bookworm@sha256:665dc7b37ac52a17e298511414c21d23ffa4e6a6ef6225b3e5d59c7afb35e994
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-newshub}
+      # URL-safe characters only: Compose interpolates DATABASE_URL below.
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?POSTGRES_PASSWORD is required (see .env.docker.example)}
+      POSTGRES_DB: ${POSTGRES_DB:-newshub_dev}
+    ports:
+      # Loopback only: the Docker database is never reachable from the LAN.
+      - "127.0.0.1:${POSTGRES_HOST_PORT:-55433}:5432"
+    volumes:
+      - newshub_pgdata:/var/lib/postgresql/data
+      - ./infrastructure/docker/postgres/init:/docker-entrypoint-initdb.d:ro
+    networks:
+      - backend
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER:-newshub} -d $${POSTGRES_DB:-newshub_dev}"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+      start_period: 10s
+    restart: unless-stopped
+    # No cap_drop here: the official entrypoint needs to manage ownership of
+    # the data directory. App services below do drop all capabilities.
+    security_opt:
+      - no-new-privileges:true
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+
+  migrate:
+    build:
+      context: ./apps/api
+      dockerfile: Dockerfile
+      target: migrate
+    image: newshub/api:migrate
+    # No profile: `api` depends_on its successful completion, which Compose
+    # only honors for services that are part of the normal project. The
+    # service is still one-shot (restart: "no") and can be run standalone
+    # with `docker compose run --rm migrate`.
+    environment:
+      DATABASE_URL: postgresql://${POSTGRES_USER:-newshub}:${POSTGRES_PASSWORD:?POSTGRES_PASSWORD is required (see .env.docker.example)}@postgres:5432/${POSTGRES_DB:-newshub_dev}
+    depends_on:
+      postgres:
+        condition: service_healthy
+    networks:
+      - backend
+    restart: "no"
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+
+  api:
+    build:
+      context: ./apps/api
+      dockerfile: Dockerfile
+      target: runtime
+    image: newshub/api:local
+    # tini as PID 1: reaps zombies and forwards SIGTERM to Node.
+    init: true
+    environment:
+      NODE_ENV: production
+      PORT: "3001"
+      DATABASE_URL: postgresql://${POSTGRES_USER:-newshub}:${POSTGRES_PASSWORD:?POSTGRES_PASSWORD is required (see .env.docker.example)}@postgres:5432/${POSTGRES_DB:-newshub_dev}
+      JWT_SECRET: ${JWT_SECRET:?JWT_SECRET is required (see .env.docker.example)}
+      JWT_ACCESS_TTL_MIN: ${JWT_ACCESS_TTL_MIN:-15}
+      REFRESH_TTL_DAYS: ${REFRESH_TTL_DAYS:-7}
+      # Browser-reachable CORS origins, derived from the published
+      # frontend ports (explicit values always win, e.g. production).
+      DASHBOARD_URL: ${DASHBOARD_URL:-http://localhost:${DASHBOARD_HOST_PORT:-3002}}
+      STOREFRONT_URL: ${STOREFRONT_URL:-http://localhost:${STOREFRONT_HOST_PORT:-3000}}
+      # Phase 2 same-origin media strategy (spike-validated): cover URLs
+      # use the STOREFRONT's published origin, so the browser, dashboard
+      # previews and the storefront image optimizer all reach them via the
+      # storefront's /api/v1 rewrite to this API. Derived from
+      # STOREFRONT_HOST_PORT so they can never desync; an explicit
+      # API_PUBLIC_URL (real public origin in production) always wins.
+      API_PUBLIC_URL: ${API_PUBLIC_URL:-http://localhost:${STOREFRONT_HOST_PORT:-3000}}
+      # Persistent media volume (never the host's apps/api/storage).
+      MEDIA_DIR: /data/media
+    ports:
+      # Loopback only in Phase 1; a future production override publishes wider.
+      - "127.0.0.1:${API_HOST_PORT:-3001}:3001"
+    volumes:
+      - newshub_media:/data/media
+    depends_on:
+      postgres:
+        condition: service_healthy
+      migrate:
+        condition: service_completed_successfully
+    networks:
+      # edge: future frontends. backend: PostgreSQL. The API needs egress on
+      # both for outbound syndication webhooks, so backend is NOT internal.
+      - edge
+      - backend
+    healthcheck:
+      # Node 24 ships global fetch: no curl/wget needed in the runtime image.
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3001/api/v1/health/ready').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      start_period: 15s
+    restart: unless-stopped
+    # Single replica on purpose: scheduling runs as an in-process cron
+    # (apps/api/src/modules/scheduling), so replicas would duplicate work.
+    deploy:
+      replicas: 1
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+
+  storefront:
+    build:
+      context: ./apps/storefront
+      dockerfile: Dockerfile
+      args:
+        # Browser-reachable SAME-ORIGIN API base (spike-validated B-lite):
+        # the browser calls the storefront's own published origin and the
+        # Next rewrite proxies /api/v1 to the internal API. SSR bypasses
+        # this via the runtime-only API_INTERNAL_URL below.
+        NEXT_PUBLIC_API_URL: ${NEXT_PUBLIC_API_URL_STOREFRONT:-http://localhost:${STOREFRONT_HOST_PORT:-3000}/api/v1}
+        NEXT_PUBLIC_SITE_URL: ${NEXT_PUBLIC_SITE_URL:-http://localhost:${STOREFRONT_HOST_PORT:-3000}}
+        # H-1: OFF by default. Only the local Docker env (.env.docker,
+        # see .env.docker.example) sets this to "true"; images built
+        # without it contain no rewrites and no SSRF-guard bypass.
+        NEXT_DOCKER_LOCAL_IMAGE_MODE: ${NEXT_DOCKER_LOCAL_IMAGE_MODE:-}
+    image: newshub/storefront:local
+    init: true
+    environment:
+      NODE_ENV: production
+      HOSTNAME: "0.0.0.0"
+      # The container port intentionally EQUALS the published host port:
+      # the image optimizer fetches same-origin media URLs
+      # (http://localhost:<port>/api/v1/media/...) from inside this
+      # container, where "localhost:<port>" must be this server itself.
+      PORT: ${STOREFRONT_HOST_PORT:-3000}
+      # Server-only (no NEXT_PUBLIC_ prefix): read at runtime by SSR code
+      # in src/lib/api.ts; never inlined into browser bundles.
+      API_INTERNAL_URL: http://api:3001/api/v1
+    ports:
+      - "127.0.0.1:${STOREFRONT_HOST_PORT:-3000}:${STOREFRONT_HOST_PORT:-3000}"
+    # No depends_on api: the storefront starts without the API (it
+    # degrades to its documented fallback/error semantics per route).
+    networks:
+      # backend: reach `api` for SSR + the /api/v1 rewrite. edge: publish.
+      - edge
+      - backend
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:'+(process.env.PORT||'3000')+'/es').then(r=>process.exit((r.ok||r.status===307)?0:1)).catch(()=>process.exit(1))"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      start_period: 20s
+    restart: unless-stopped
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+
+  dashboard:
+    build:
+      context: ./apps/dashboard
+      dockerfile: Dockerfile
+      args:
+        # Browser-only client: baked public API origin, reachable from
+        # the user's browser on the host (published API port).
+        NEXT_PUBLIC_API_URL: ${NEXT_PUBLIC_API_URL_DASHBOARD:-http://localhost:${API_HOST_PORT:-3001}/api/v1}
+        NEXT_PUBLIC_STOREFRONT_URL: ${NEXT_PUBLIC_STOREFRONT_URL:-http://localhost:${STOREFRONT_HOST_PORT:-3000}}
+    image: newshub/dashboard:local
+    init: true
+    environment:
+      NODE_ENV: production
+      HOSTNAME: "0.0.0.0"
+      PORT: ${DASHBOARD_HOST_PORT:-3002}
+    ports:
+      - "127.0.0.1:${DASHBOARD_HOST_PORT:-3002}:${DASHBOARD_HOST_PORT:-3002}"
+    # No depends_on api: the dashboard shell/login render without the API;
+    # only authenticated data calls need it (browser-side).
+    networks:
+      # edge only: the dashboard server never calls the API (browser does).
+      - edge
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:'+(process.env.PORT||'3002')+'/login').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      start_period: 20s
+    restart: unless-stopped
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+
+volumes:
+  # Exact names required by the Phase 1 specification (machine-unique).
+  newshub_pgdata:
+    name: newshub_pgdata
+  newshub_media:
+    name: newshub_media
+
+networks:
+  edge:
+  backend:
+    # Deliberately not `internal: true`: the API must reach the Internet to
+    # deliver syndication webhooks. PostgreSQL publishes nothing here.

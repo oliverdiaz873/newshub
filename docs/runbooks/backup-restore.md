@@ -72,3 +72,58 @@ the workdir and scratch DB for inspection.
 Success = `DRILL OK` plus a `counts:` line showing all 12 tables with
 `actual (want expected)` equal. Any mismatch aborts non-zero and the
 scratch database is still dropped.
+
+## Docker deployment (Phase 4)
+
+For the containerized deployment (`compose.yaml` +
+`compose.prod.yaml`, ADR-018) the database and media live in the named
+volumes `newshub_prod_pgdata` / `newshub_prod_media` (or their
+`PROD_*_VOLUME` overrides). **Mandatory rule: take a backup with this
+procedure before any migration that touches real data** — Prisma
+migrations are forward-only (`migrate deploy` has no down path), so
+the pre-migration dump below is the rollback boundary. No scheduled,
+offsite or cloud backups are implemented yet (future hosting
+decision); until then, copy each backup off the Docker host manually.
+
+PostgreSQL backup (binary-safe redirect; run on the Docker host):
+
+```bash
+mkdir -p ./backups/prod-<date>
+docker compose -p newshub-prod -f compose.yaml -f compose.prod.yaml \
+  --env-file .env.production exec -T postgres \
+  pg_dump -U "$POSTGRES_USER" -d "$POSTGRES_DB" -Fc > ./backups/prod-<date>/db.dump
+sha256sum ./backups/prod-<date>/db.dump   # record with the backup
+```
+
+Media backup (volume tree, hashes to verify after restore):
+
+```bash
+docker run --rm -v newshub_prod_media:/data:ro \
+  -v "$PWD/backups/prod-<date>":/out \
+  node:24-bookworm-slim sh -c 'cp -a /data/media/. /out/media/'
+find ./backups/prod-<date>/media -type f -exec sha256sum {} +
+```
+
+Restore drill (isolated scratch only — never onto the source):
+
+```bash
+docker run -d --name nh-backupcheck-pg \
+  -e POSTGRES_USER=newshub -e POSTGRES_PASSWORD=<scratch-only> \
+  -e POSTGRES_DB=newshub_prod \
+  -p 127.0.0.1:3215:5432 -v newshub_backupcheck_pgdata:/var/lib/postgresql/data \
+  postgres:17.11-bookworm@sha256:665dc7b37ac52a17e298511414c21d23ffa4e6a6ef6225b3e5d59c7afb35e994
+docker cp ./backups/prod-<date>/db.dump nh-backupcheck-pg:/tmp/db.dump
+docker exec nh-backupcheck-pg pg_restore -U newshub -d newshub_prod /tmp/db.dump
+docker exec nh-backupcheck-pg psql -U newshub -d newshub_prod \
+  -c "SELECT count(*) FROM _prisma_migrations;"   # expect 15
+# media: copy ./backups/prod-<date>/media into a scratch volume with a
+# throwaway container, then sha256sum and compare with the listing above.
+docker rm -f nh-backupcheck-pg && docker volume rm newshub_backupcheck_pgdata
+```
+
+This exact drill was executed during Phase 4 against the simulated
+production stack: dump taken via `exec pg_dump -Fc`, SHA-256 recorded,
+restored into an ephemeral `newshub_backupcheck_*` PostgreSQL
+(15 migrations, 22 tables and the fixture user verified), and the
+uploaded media file restored with an identical SHA-256. Drill
+resources were removed afterwards; development volumes were untouched.
