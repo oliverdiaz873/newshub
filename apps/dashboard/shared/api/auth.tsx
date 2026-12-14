@@ -5,6 +5,12 @@ import { getApiBase } from '@/shared/api/config';
 
 const API_BASE = getApiBase();
 
+// CSRF custom header (Fase 4): cookie-authenticated endpoints require it
+// API-side (CookieCsrfGuard). A cross-site simple request cannot set custom
+// headers, so its presence proves a cooperating same-origin caller. Sent on
+// every API call; harmless for Bearer-authenticated endpoints.
+const CSRF_HEADERS = { 'X-Requested-With': 'XMLHttpRequest' } as const;
+
 export interface SessionUser {
   id: string;
   email: string;
@@ -56,6 +62,7 @@ async function tryRefresh(): Promise<string | null> {
       const res = await fetch(`${API_BASE}/auth/refresh`, {
         method: 'POST',
         credentials: 'include',
+        headers: { ...CSRF_HEADERS },
       });
       if (!res.ok) return null;
       const body = (await res.json()) as { accessToken: string; user: SessionUser };
@@ -129,6 +136,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   const apiFetch = useCallback(async (path: string, init: RequestInit = {}): Promise<Response> => {
     const headers = new Headers(init.headers);
+    headers.set('X-Requested-With', CSRF_HEADERS['X-Requested-With']);
     const token = loadToken();
     if (token) headers.set('Authorization', `Bearer ${token}`);
     // Never override Content-Type for FormData: the browser must set the
@@ -153,7 +161,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     const res = await fetch(`${API_BASE}/auth/login`, {
       method: 'POST',
       credentials: 'include',
-      headers: { 'Content-Type': 'application/json' },
+      headers: { 'Content-Type': 'application/json', ...CSRF_HEADERS },
       body: JSON.stringify({ email, password }),
     });
     if (!res.ok) {
@@ -178,7 +186,11 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   const logout = useCallback(async () => {
     try {
-      await fetch(`${API_BASE}/auth/logout`, { method: 'POST', credentials: 'include' });
+      await fetch(`${API_BASE}/auth/logout`, {
+        method: 'POST',
+        credentials: 'include',
+        headers: { ...CSRF_HEADERS },
+      });
     } catch {
       // Logout is best-effort; local session is cleared regardless.
     }

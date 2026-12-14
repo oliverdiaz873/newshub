@@ -96,7 +96,21 @@ export function getApiBase(): string | null {
   // unset, so native development behavior is unchanged.
   const base = (typeof window === 'undefined' ? process.env.API_INTERNAL_URL : undefined) ?? process.env.NEXT_PUBLIC_API_URL;
   const trimmed = base?.trim();
-  return trimmed ? trimmed.replace(/\/+$/, '') : null;
+  if (!trimmed) {
+    // Production must never degrade silently to the local static data layer:
+    // fail with an actionable configuration error instead. The null return
+    // below is the intentional development-only fallback (no env configured).
+    if (process.env.NODE_ENV === 'production') {
+      throw new Error(
+        '[config] NEXT_PUBLIC_API_URL is required in production. ' +
+          'Set it in the build environment to the public API base ' +
+          '(e.g. https://<api-domain>/api/v1); server rendering may use ' +
+          'API_INTERNAL_URL instead — see apps/storefront/.env.example.',
+      );
+    }
+    return null;
+  }
+  return trimmed.replace(/\/+$/, '');
 }
 
 async function get<T>(
@@ -153,7 +167,8 @@ export function apiGetNoStore<T>(path: string, locale: string): Promise<T | null
  * - `ok`: API returned the resource.
  * - `not-found`: API answered 404 (unknown slug, unpublished, or locale miss).
  * - `error`: API answered 5xx or the request failed (network/DNS/CORS).
- * - `unconfigured`: NEXT_PUBLIC_API_URL is unset (development fallback).
+ * - `unconfigured`: NEXT_PUBLIC_API_URL is unset (development only; production
+ *   builds/renders fail fast with a configuration error — see getApiBase).
  *
  * Detail pages use this to apply the production fallback policy:
  * ok -> API, not-found -> notFound(), error -> error boundary (throw),

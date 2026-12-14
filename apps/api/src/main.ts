@@ -23,9 +23,36 @@ export function configureTrustProxy(
   return true;
 }
 
+/**
+ * Listen port (Fase 5, Render): READ from `PORT` at runtime — Render assigns
+ * it dynamically (default 10000 there) and Docker must not pin a fixed
+ * production port. Unset keeps the historical local default (3001, used by
+ * native dev and the local Docker Compose topology, which sets PORT itself).
+ * A present-but-invalid value fails fast instead of listening somewhere
+ * unexpected.
+ */
+export function resolvePort(env: NodeJS.ProcessEnv = process.env): number {
+  const raw = env.PORT?.trim();
+  if (!raw) return 3001;
+  if (!/^\d+$/.test(raw)) {
+    throw new Error(`[config] PORT must be an integer between 1 and 65535 (got "${raw}").`);
+  }
+  const port = Number(raw);
+  if (port < 1 || port > 65535) {
+    throw new Error(`[config] PORT must be an integer between 1 and 65535 (got "${raw}").`);
+  }
+  return port;
+}
+
 async function bootstrap() {
   const app = await NestFactory.create(AppModule);
-  configureTrustProxy(() => app.getHttpAdapter().getInstance());
+  // Graceful shutdown: on SIGTERM/SIGINT (Render deploys/restarts) Nest runs
+  // module teardown (e.g. Prisma $disconnect) instead of dying abruptly.
+  app.enableShutdownHooks();
+  if (configureTrustProxy(() => app.getHttpAdapter().getInstance())) {
+    // Startup diagnosis only (no values): confirms the one-hop trust setup.
+    console.log('[config] TRUST_PROXY=true: trusting exactly one proxy hop.');
+  }
   app.setGlobalPrefix('api/v1');
   app.use(helmet());
   app.use(cookieParser());
@@ -45,7 +72,10 @@ async function bootstrap() {
   );
   app.useGlobalFilters(new ProblemExceptionFilter());
   app.useGlobalInterceptors(new CacheControlInterceptor());
-  await app.listen(process.env.PORT ? Number(process.env.PORT) : 3001);
+  // Bind explicitly on all interfaces: Render forwards traffic to the
+  // container on $PORT and requires reachability on 0.0.0.0 (the previous
+  // host-less listen relied on Node's unspecified-address default).
+  await app.listen(resolvePort(), '0.0.0.0');
 }
 
 // Only bootstrap when executed as the entrypoint (`node dist/main.js`),

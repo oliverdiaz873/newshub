@@ -33,6 +33,9 @@ services:
   migrate:
     environment:
       DATABASE_URL: postgresql://${POSTGRES_USER:-newshub}:${POSTGRES_PASSWORD:?POSTGRES_PASSWORD is required (see .env.production.example)}@postgres:5432/${POSTGRES_DB:-newshub_prod}
+      # Prisma CLI resolves directUrl for migrate commands; this simulated
+      # production topology has no pooler, so pooled == direct here.
+      DATABASE_URL_UNPOOLED: postgresql://${POSTGRES_USER:-newshub}:${POSTGRES_PASSWORD:?POSTGRES_PASSWORD is required (see .env.production.example)}@postgres:5432/${POSTGRES_DB:-newshub_prod}
 
   api:
     image: newshub/api:prod

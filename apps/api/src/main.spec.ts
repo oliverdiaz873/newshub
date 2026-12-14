@@ -1,4 +1,4 @@
-import { configureTrustProxy } from './main';
+import { configureTrustProxy, resolvePort } from './main';
 
 describe('configureTrustProxy (TRUST_PROXY gate)', () => {
   const original = process.env.TRUST_PROXY;
@@ -40,4 +40,23 @@ describe('configureTrustProxy (TRUST_PROXY gate)', () => {
     expect(configureTrustProxy(fake.getInstance)).toBe(true);
     expect(fake.calls).toEqual([['trust proxy', 1]]);
   });
+});
+
+describe('resolvePort (Render dynamic PORT)', () => {
+  it('defaults to 3001 when PORT is unset (local dev / compose)', () => {
+    expect(resolvePort({})).toBe(3001);
+    expect(resolvePort({ PORT: '  ' })).toBe(3001);
+  });
+
+  it('uses the platform-assigned PORT when present', () => {
+    expect(resolvePort({ PORT: '10000' })).toBe(10000);
+    expect(resolvePort({ PORT: ' 8080 ' })).toBe(8080);
+  });
+
+  it.each(['abc', '0', '65536', '12.5', '-1', '80/tcp'])(
+    'fails fast for invalid PORT=%j',
+    (value) => {
+      expect(() => resolvePort({ PORT: value })).toThrow(/PORT must be an integer/);
+    },
+  );
 });

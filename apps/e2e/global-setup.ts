@@ -81,6 +81,10 @@ async function globalSetup() {
   const env = {
     ...process.env,
     DATABASE_URL: E2E_DB,
+    // Fase 2 directUrl: Prisma CLI resolves env("DATABASE_URL_UNPOOLED") for
+    // migrate commands and fails P1012 without it. The E2E database is a
+    // direct local PostgreSQL (no pooler), so pooled == direct here.
+    DATABASE_URL_UNPOOLED: E2E_DB,
     TEST_DATABASE_URL: E2E_DB,
     JWT_SECRET: jwt,
   };

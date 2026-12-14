@@ -44,6 +44,9 @@ services:
     image: newshub/api:e2e-migrate
     environment:
       DATABASE_URL: postgresql://${E2E_POSTGRES_USER:-newshub}:${E2E_POSTGRES_PASSWORD:?E2E_POSTGRES_PASSWORD is required (see .env.e2e.docker.example)}@postgres:5432/newshub_e2e
+      # Prisma CLI resolves directUrl for migrate commands; local Docker has
+      # no pooler, so pooled == direct here. API runtime does not set this.
+      DATABASE_URL_UNPOOLED: postgresql://${E2E_POSTGRES_USER:-newshub}:${E2E_POSTGRES_PASSWORD:?E2E_POSTGRES_PASSWORD is required (see .env.e2e.docker.example)}@postgres:5432/newshub_e2e
     depends_on:
       postgres:
         condition: service_healthy

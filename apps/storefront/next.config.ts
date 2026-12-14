@@ -4,6 +4,44 @@ import createNextIntlPlugin from 'next-intl/plugin';
 const withNextIntl = createNextIntlPlugin('./src/i18n/request.ts');
 
 /**
+ * Production build-time guard (Fase 1): `NEXT_PUBLIC_*` values are inlined by
+ * Next at build time, so a production build without them would otherwise be
+ * published silently against the local/demo data fallback. Fail the build
+ * fast with an actionable message instead. Non-production builds (dev, E2E
+ * dev servers, tests) keep the documented local fallback behavior. The
+ * public site origin is validated where it is consumed
+ * (src/shared/config/site.ts); here we only guard the API base.
+ */
+function assertProductionApiUrl() {
+  if (process.env.NODE_ENV !== 'production') return;
+  const raw = process.env.NEXT_PUBLIC_API_URL?.trim();
+  if (!raw) {
+    throw new Error(
+      '[config] NEXT_PUBLIC_API_URL is required for production builds. ' +
+        'Set it in the build environment to the public API base ' +
+        '(e.g. https://<api-domain>/api/v1) — see apps/storefront/.env.example. ' +
+        'Refusing to build with the local/demo data fallback.',
+    );
+  }
+  let url: URL;
+  try {
+    url = new URL(raw);
+  } catch {
+    throw new Error(
+      '[config] NEXT_PUBLIC_API_URL must be an absolute http(s) URL ' +
+        '(e.g. https://<api-domain>/api/v1) for production builds.',
+    );
+  }
+  if (url.protocol !== 'http:' && url.protocol !== 'https:') {
+    throw new Error(
+      '[config] NEXT_PUBLIC_API_URL must use http or https for production builds.',
+    );
+  }
+}
+
+assertProductionApiUrl();
+
+/**
  * Uploaded covers are served as absolute API URLs (see apps/api media
  * module); next/image requires an explicit remote pattern for those.
  * Derived from NEXT_PUBLIC_API_URL so no hostname is hardcoded; legacy
@@ -12,19 +50,61 @@ const withNextIntl = createNextIntlPlugin('./src/i18n/request.ts');
  * config is evaluated (observed in `next dev`); production must set
  * NEXT_PUBLIC_API_URL explicitly.
  */
-function mediaRemotePattern() {
+type RemotePattern = { protocol: 'http' | 'https'; hostname: string; port?: string; pathname: string };
+
+function mediaRemotePatterns(): RemotePattern[] | undefined {
+  const patterns: RemotePattern[] = [];
   try {
     const raw = (process.env.NEXT_PUBLIC_API_URL ?? 'http://localhost:3001/api/v1').trim();
-    if (!raw) return undefined;
-    const url = new URL(raw);
-    if (url.protocol !== 'http:' && url.protocol !== 'https:') return undefined;
-    return [{ protocol: url.protocol.replace(':', '') as 'http' | 'https', hostname: url.hostname, port: url.port || undefined, pathname: '/api/v1/media/**' }];
+    if (raw) {
+      const url = new URL(raw);
+      if (url.protocol === 'http:' || url.protocol === 'https:') {
+        patterns.push({ protocol: url.protocol.replace(':', '') as 'http' | 'https', hostname: url.hostname, port: url.port || undefined, pathname: '/api/v1/media/**' });
+      }
+    }
   } catch {
-    return undefined;
+    // No API pattern; production presence is already enforced by the guard above.
   }
+
+  // Fase 3/6 (Tigris public-url mode): covers resolve to deterministic public
+  // object URLs on the bucket's public host. Allow exactly that host — taken
+  // from NEXT_PUBLIC_MEDIA_BASE_URL (must match the API's S3_PUBLIC_BASE_URL /
+  // derived https://<bucket>.t3.tigrisbucket.io) — never a wildcard. Unset in
+  // proxy delivery mode, where covers keep using the API pattern above.
+  const mediaBaseRaw = process.env.NEXT_PUBLIC_MEDIA_BASE_URL?.trim();
+  if (mediaBaseRaw) {
+    let mediaUrl: URL;
+    try {
+      mediaUrl = new URL(mediaBaseRaw);
+    } catch {
+      if (process.env.NODE_ENV === 'production') {
+        throw new Error(
+          '[config] NEXT_PUBLIC_MEDIA_BASE_URL must be an absolute HTTPS URL ' +
+            '(e.g. https://<bucket>.t3.tigrisbucket.io) — see apps/storefront/.env.example.',
+        );
+      }
+      mediaUrl = null as unknown as URL;
+    }
+    if (mediaUrl) {
+      if (mediaUrl.protocol !== 'https:') {
+        if (process.env.NODE_ENV === 'production') {
+          throw new Error('[config] NEXT_PUBLIC_MEDIA_BASE_URL must use HTTPS in production.');
+        }
+      } else {
+        patterns.push({
+          protocol: 'https',
+          hostname: mediaUrl.hostname,
+          port: mediaUrl.port || undefined,
+          pathname: '/**',
+        });
+      }
+    }
+  }
+
+  return patterns.length > 0 ? patterns : undefined;
 }
 
-const mediaPattern = mediaRemotePattern();
+const mediaPattern = mediaRemotePatterns();
 
 /**
  * Docker-local same-origin mode (Phase 2, spike-validated): only builds

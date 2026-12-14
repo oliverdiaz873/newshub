@@ -56,7 +56,17 @@ export class MediaController {
     // dashboard :3002); helmet's default CORP 'same-origin' makes browsers
     // reject them (ERR_BLOCKED_BY_RESPONSE.NotSameOrigin). Scoped here only.
     res.setHeader('Cross-Origin-Resource-Policy', 'cross-origin');
-    res.sendFile(asset.absolutePath);
+    // Delivery is typed by the storage provider: local disk file, proxied
+    // bytes (private bucket), or a redirect to the public object URL
+    // (public bucket — the common case for covers, served with no API
+    // bandwidth). Route and headers are unchanged for existing clients.
+    if (asset.delivery.kind === 'file') {
+      res.sendFile(asset.delivery.absolutePath);
+    } else if (asset.delivery.kind === 'bytes') {
+      res.send(asset.delivery.bytes);
+    } else {
+      res.redirect(HttpStatus.FOUND, asset.delivery.url);
+    }
   }
 
   @Post()

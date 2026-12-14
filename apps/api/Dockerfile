@@ -22,7 +22,7 @@ RUN --mount=type=cache,target=/root/.npm npm ci
 COPY prisma ./prisma
 # Placeholder URL only satisfies `prisma generate`; no connection is made and
 # the real DATABASE_URL is injected at runtime by Compose.
-RUN DATABASE_URL="postgresql://build:build@localhost:5432/build" npx prisma generate
+RUN DATABASE_URL="postgresql://build:build@localhost:5432/build" DATABASE_URL_UNPOOLED="postgresql://build:build@localhost:5432/build" npx prisma generate
 
 # --- builder: production compile with the project's real build script -------
 FROM deps AS builder
@@ -51,8 +51,11 @@ CMD ["./node_modules/.bin/tsx", "prisma/seed.ts"]
 
 # --- runtime: slim production image ------------------------------------------
 FROM base AS runtime
+# NOTE (Fase 5): PORT is deliberately NOT set here. Render assigns it
+# dynamically at runtime (default 10000) and the app reads $PORT (falling back
+# to 3001 when unset, as local Docker Compose does by setting PORT itself).
+# EXPOSE below is documentation only; Render binds/forwards to $PORT.
 ENV NODE_ENV=production \
-    PORT=3001 \
     MEDIA_DIR=/data/media
 COPY --from=prod-deps /app/package.json ./package.json
 COPY --from=prod-deps /app/node_modules ./node_modules

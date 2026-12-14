@@ -66,6 +66,10 @@ services:
     # with `docker compose run --rm migrate`.
     environment:
       DATABASE_URL: postgresql://${POSTGRES_USER:-newshub}:${POSTGRES_PASSWORD:?POSTGRES_PASSWORD is required (see .env.docker.example)}@postgres:5432/${POSTGRES_DB:-newshub_dev}
+      # Prisma CLI resolves directUrl (schema.prisma) for migrate commands.
+      # Local Docker has no pooler, so the direct connection is the same URL;
+      # the API runtime service below intentionally does NOT set this.
+      DATABASE_URL_UNPOOLED: postgresql://${POSTGRES_USER:-newshub}:${POSTGRES_PASSWORD:?POSTGRES_PASSWORD is required (see .env.docker.example)}@postgres:5432/${POSTGRES_DB:-newshub_dev}
     depends_on:
       postgres:
         condition: service_healthy

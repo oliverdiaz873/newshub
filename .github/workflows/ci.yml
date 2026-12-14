@@ -61,6 +61,12 @@ jobs:
     name: storefront
     runs-on: ubuntu-latest
     timeout-minutes: 20
+    # Fase 1: production builds fail fast without NEXT_PUBLIC_* (next.config.ts).
+    # These are placeholder, non-secret values for the compile gate only;
+    # CI artifacts are never published or deployed.
+    env:
+      NEXT_PUBLIC_API_URL: http://localhost:3001/api/v1
+      NEXT_PUBLIC_SITE_URL: https://example.com
     defaults:
       run:
         working-directory: apps/storefront
@@ -83,6 +89,12 @@ jobs:
     name: dashboard
     runs-on: ubuntu-latest
     timeout-minutes: 20
+    # Fase 1: production builds fail fast without NEXT_PUBLIC_* (next.config.ts).
+    # These are placeholder, non-secret values for the compile gate only;
+    # CI artifacts are never published or deployed.
+    env:
+      NEXT_PUBLIC_API_URL: http://localhost:3001/api/v1
+      NEXT_PUBLIC_STOREFRONT_URL: http://localhost:3000
     defaults:
       run:
         working-directory: apps/dashboard

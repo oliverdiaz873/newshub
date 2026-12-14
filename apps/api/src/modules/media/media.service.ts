@@ -1,7 +1,7 @@
 import { ConflictException, Inject, Injectable, Logger, NotFoundException, UnprocessableEntityException } from '@nestjs/common';
 import sharp from 'sharp';
 import { MediaRepository } from './media.repository';
-import { StorageService } from './storage.service';
+import { createStorageService, type MediaStorage, type StorageDelivery } from './storage.service';
 import { PrismaService } from '../../prisma/prisma.service';
 import { AuditService } from '../history/audit.service';
 import { coverUrl } from './cover-url';
@@ -48,7 +48,10 @@ function sanitizeFilename(name: string): string | null {
 
 @Injectable()
 export class MediaService {
-  private readonly storage = new StorageService();
+  // Provider selected by configuration at boot (local filesystem by default;
+  // S3-compatible when STORAGE_PROVIDER=s3). Evaluating it here means an
+  // incomplete S3 configuration fails API startup instead of degrading.
+  private readonly storage: MediaStorage = createStorageService();
   private readonly logger = new Logger(MediaService.name);
 
   constructor(
@@ -98,7 +101,7 @@ export class MediaService {
     if (!mime || !ext || mime !== file.mimetype) {
       throw new UnprocessableEntityException('Format not allowed. Use JPEG, PNG, WebP or AVIF.');
     }
-    const key = await this.storage.save(file.buffer, ext);
+    const key = await this.storage.save(file.buffer, ext, mime);
     try {
       const row = await this.db.$transaction(async (tx) => {
         const created = await this.media.create({
@@ -146,29 +149,35 @@ export class MediaService {
         message: 'Media asset is still referenced by content.',
       });
     }
-    // Remove the file first: orphans are harmless, broken references are not.
-    await this.storage.remove(row.storageKey);
+    // Delete the DB row first (in transaction with its audit), then the
+    // object: if the transaction fails, the stored object must survive
+    // because the row still references it. If the object delete then fails,
+    // the row is already gone and the result is a harmless orphan object
+    // (idempotent to retry/clean later), never a dangling reference.
     await this.db.$transaction(async (tx) => {
       await this.media.deleteById(id, tx);
       await this.audit.record({ action: 'media.delete', entityType: 'media', entityId: id, actorId: userId }, tx);
     });
+    try {
+      await this.storage.remove(row.storageKey);
+    } catch (err) {
+      this.logger.warn(
+        `media.delete object removal failed for ${id} (orphan left): ${err instanceof Error ? err.message : err}`,
+      );
+    }
   }
 
   /**
-   * File payload for the public content route. Null when the row is missing
-   * or the file is not on this disk (e.g. legacy storefront paths, which
-   * keep their own URLs and never hit this route).
+   * Delivery for the public content route, provider-agnostic (typed union —
+   * never a filesystem path for a remote object). Null when the row is
+   * missing or the object does not exist in the active provider (e.g. legacy
+   * storefront paths, which keep their own URLs and never hit this route).
+   * Provider outages propagate as errors (rendered as a generic 500).
    */
-  async readAsset(id: string): Promise<{ mime: string; absolutePath: string } | null> {
+  async readAsset(id: string): Promise<{ mime: string; delivery: StorageDelivery } | null> {
     const row = await this.media.findFullById(id);
     if (!row) return null;
-    let absolute: string;
-    try {
-      absolute = this.storage.absolutePath(row.storageKey);
-    } catch {
-      return null;
-    }
-    if ((await this.storage.read(row.storageKey)) === null) return null;
-    return { mime: row.mime, absolutePath: absolute };
+    const delivery = await this.storage.deliver(row.storageKey);
+    return delivery ? { mime: row.mime, delivery } : null;
   }
 }
