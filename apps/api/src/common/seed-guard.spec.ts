@@ -38,6 +38,57 @@ describe('seed guard (M9)', () => {
     ).not.toThrow();
   });
 
+  it('refuses Neon/production hosts even outside production NODE_ENV', () => {
+    for (const url of [
+      'postgresql://u:p@ep-dawn-sunset-aqvyjlzr.c-8.us-east-1.aws.neon.tech/neondb',
+      'postgresql://u:p@ep-dawn-sunset-aqvyjlzr-pooler.c-8.us-east-1.aws.neon.tech/neondb',
+      'postgresql://u:p@ep-muddy-cell-aqudarxc.c-8.us-east-1.aws.neon.tech/neondb',
+      'postgresql://u:p@db.example.com:5432/newshub_dev',
+    ]) {
+      expect(() =>
+        assertSeedAllowed({
+          NODE_ENV: 'development',
+          ALLOW_DESTRUCTIVE_SEED: 'true',
+          DATABASE_URL: url,
+        } as NodeJS.ProcessEnv),
+      ).toThrow(/non-local/);
+    }
+  });
+
+  it('refuses non-local hosts even with the production flag set', () => {
+    expect(() =>
+      assertSeedAllowed({
+        NODE_ENV: 'production',
+        ALLOW_DESTRUCTIVE_SEED: 'true',
+        DATABASE_URL:
+          'postgresql://u:p@ep-dawn-sunset-aqvyjlzr.c-8.us-east-1.aws.neon.tech/neondb',
+      } as NodeJS.ProcessEnv),
+    ).toThrow(/non-local/);
+  });
+
+  it.each([
+    'postgresql://u:p@localhost:5433/newshub_e2e',
+    'postgresql://u:p@127.0.0.1:5432/newshub_dev',
+    'postgresql://u:p@postgres:5432/newshub_dev',
+    'postgresql://u:p@host.docker.internal:5432/newshub_dev',
+  ])('allows local seed target %s', (url) => {
+    expect(() =>
+      assertSeedAllowed({
+        NODE_ENV: 'development',
+        DATABASE_URL: url,
+      } as NodeJS.ProcessEnv),
+    ).not.toThrow();
+  });
+
+  it('refuses an unparseable DATABASE_URL', () => {
+    expect(() =>
+      assertSeedAllowed({
+        NODE_ENV: 'development',
+        DATABASE_URL: 'not a url',
+      } as NodeJS.ProcessEnv),
+    ).toThrow(/not a valid URL/);
+  });
+
   it('redacts credentials from the target summary', () => {
     expect(describeSeedTarget('postgresql://user:secret@localhost:5433/newshub_e2e')).toBe(
       'postgresql://localhost:5433/newshub_e2e',
