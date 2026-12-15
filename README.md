@@ -61,6 +61,24 @@ Versions below are taken from each app's committed `package.json` on
 - **Local containers (optional)**: `compose.yaml` Docker topology
   (ADR-018) for a full local stack.
 
+## Authentication and media storage
+
+Editorial endpoints require JWT access tokens (15 min) with rotating
+HttpOnly refresh cookies and role checks (`admin`, `editor`,
+`reviewer`); public reading endpoints are unauthenticated. The
+dashboard keeps the access token in `sessionStorage` and reaches the
+API through its same-origin `/api/v1` proxy in production, keeping
+the refresh cookie first-party (see
+[`docs/security.md`](docs/security.md)).
+
+Uploaded media persists in a **private Tigris bucket** in production
+(`STORAGE_PROVIDER=s3`; SigV4 signed server-side, no extra SDK) and
+is read back through the API's `GET /api/v1/media/:id/content` proxy
+route. Local development/E2E use the filesystem provider instead,
+and legacy seeded images (`/images/...`) remain Storefront static
+assets by design — see
+[`docs/deployment.md`](docs/deployment.md#media-storage-tigris).
+
 ## Local development
 
 Prerequisites: Node.js 24 (CI uses Node 24), npm, and PostgreSQL 17+.
@@ -100,10 +118,10 @@ cd apps/dashboard  && npm run dev # editorial back-office on :3002
 Key environment variables (names only — see the per-app `.env.example`
 files and [`docs/deployment.md`](docs/deployment.md) for details):
 `DATABASE_URL`, `JWT_SECRET`, `DASHBOARD_URL`, `STOREFRONT_URL`,
-`API_PUBLIC_URL`, and — on the Tigris media-storage branch —
-`STORAGE_PROVIDER=s3` with `S3_ENDPOINT`, `S3_BUCKET`,
-`S3_ACCESS_KEY_ID`, `S3_SECRET_ACCESS_KEY` for the private object
-store that persists editorial uploads (API); `NEXT_PUBLIC_API_URL`, `NEXT_PUBLIC_SITE_URL`
+`API_PUBLIC_URL`, and for media storage `STORAGE_PROVIDER=s3` with
+`S3_ENDPOINT`, `S3_BUCKET`, `S3_ACCESS_KEY_ID`, `S3_SECRET_ACCESS_KEY`
+for the private Tigris object store that persists editorial uploads
+in production (API); `NEXT_PUBLIC_API_URL`, `NEXT_PUBLIC_SITE_URL`
 (storefront); `NEXT_PUBLIC_API_URL`, `NEXT_PUBLIC_STOREFRONT_URL`,
 and server-only `API_PROXY_TARGET` for the dashboard same-origin API
 proxy.
