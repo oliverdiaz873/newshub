@@ -48,6 +48,20 @@ this phase are marked `NOT VERIFIED` in
 [`docs/deployment.md`](docs/deployment.md). A prepared-but-not-applied
 Render Blueprint for the API is documented there and in `render.yaml`.
 
+## Production architecture
+
+![Newshub production deployment architecture diagram](docs/architecture/deployment-architecture.svg)
+
+Production topology: Vercel hosts both Next.js frontends (public
+Storefront and editorial Dashboard), Render hosts the NestJS API
+(Docker), Neon holds PostgreSQL, and Tigris provides private
+S3-compatible media storage read through the API proxy. Legacy
+`/images/...` assets remain Storefront static files by design; new
+editorial uploads persist in Tigris. See
+[`docs/architecture.md`](docs/architecture.md) and
+[`docs/deployment.md`](docs/deployment.md#media-storage-tigris) for
+the detailed flows.
+
 ## Tech stack
 
 Versions below are taken from each app's committed `package.json` on

@@ -39,6 +39,8 @@ duplicated here): API/data → `apps/api/docs/`; dashboard →
 
 ## Production topology
 
+![Newshub production deployment architecture diagram](architecture/deployment-architecture.svg)
+
 Each app deploys independently (full detail, evidence labels, and
 `NOT VERIFIED` panel items in `docs/deployment.md`):
 

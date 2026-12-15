@@ -30,6 +30,8 @@ this repository. Facts below are labelled by evidence:
 
 ## Production topology (current)
 
+![Newshub production deployment architecture diagram](architecture/deployment-architecture.svg)
+
 | Service | Where it runs | URL | Evidence |
 |---|---|---|---|
 | API (`apps/api`, NestJS + Prisma) | Render web service, Docker image from `apps/api/Dockerfile` | <https://newshub-mc3o.onrender.com> | URL verified by read-only check 2026-12-14; Dockerfile CMD is `node dist/main.js` (repo) |
