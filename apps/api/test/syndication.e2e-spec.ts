@@ -134,6 +134,26 @@ describe('Increment 10 syndication (e2e)', () => {
     }
   }
 
+  /**
+   * Wait for one specific delivery row. `waitForEnqueue` alone is not
+   * enough when earlier subscriptions already created rows for the same
+   * entity (e.g. published deliveries): the tick must not run until the
+   * row this test asserts on actually exists, or it snapshots the due
+   * set before the fire-and-forget fan-out enqueues it (TD-030 flake).
+   */
+  async function waitForDelivery(
+    where: { subscriptionId: string; entityId: string; action: string },
+    timeoutMs = 15000,
+  ): Promise<void> {
+    const start = Date.now();
+    for (;;) {
+      const n = await prisma.webhookDelivery.count({ where });
+      if (n > 0) return;
+      if (Date.now() - start > timeoutMs) throw new Error(`delivery enqueue timeout for ${JSON.stringify(where)}`);
+      await new Promise((r) => setTimeout(r, 200));
+    }
+  }
+
   async function publishArticle(auth: string, slug: string): Promise<string> {
     const created = await request(app.getHttpServer())
       .post('/api/v1/articles')
@@ -236,13 +256,14 @@ describe('Increment 10 syndication (e2e)', () => {
   it('processes concurrent ticks without double delivery', async () => {
     const adminAuth = await login('admin@newshub.local', 'Admin123!');
     const editorAuth = await login('editor@newshub.local', 'Editor123!');
-    await request(app.getHttpServer())
+    const created = await request(app.getHttpServer())
       .post('/api/v1/webhooks')
       .set('Authorization', adminAuth)
       .send({ url: `http://127.0.0.1:${port}/hook2`, events: ['published'] })
       .expect(201);
+    const hook2Id = created.body.id as string;
     const id = await publishArticle(editorAuth, 'rss-race');
-    await waitForEnqueue(id);
+    await waitForDelivery({ subscriptionId: hook2Id, entityId: id, action: 'published' });
     await Promise.all([scheduler.tick(new Date()), scheduler.tick(new Date())]);
     expect(received.filter((r) => r.url === '/hook2' && r.body.includes(id)).length).toBe(1);
   });
@@ -259,7 +280,11 @@ describe('Increment 10 syndication (e2e)', () => {
     const id = await publishArticle(editorAuth, 'rss-tumba');
     await request(app.getHttpServer()).post(`/api/v1/articles/${id}/unpublish`).set('Authorization', editorAuth).expect(200);
     await request(app.getHttpServer()).post(`/api/v1/articles/${id}/unpublish`).set('Authorization', editorAuth).expect(200);
-    await waitForEnqueue(id);
+    // Wait for the tombstone row itself (not just any delivery for this
+    // article: published rows from earlier subscriptions satisfy the
+    // generic wait first and would let the tick snapshot the due set
+    // before the fire-and-forget unpublish fan-out enqueues hook3).
+    await waitForDelivery({ subscriptionId: subId, entityId: id, action: 'unpublished' });
     await scheduler.tick(new Date());
     const tombstones = received.filter((r) => r.url === '/hook3' && r.body.includes(id));
     expect(tombstones.length).toBe(1);
@@ -270,18 +295,7 @@ describe('Increment 10 syndication (e2e)', () => {
     const id2 = await publishArticle(editorAuth, 'rss-retry');
     await request(app.getHttpServer()).post(`/api/v1/articles/${id2}/unpublish`).set('Authorization', editorAuth).expect(200);
     // Wait for the tombstone row itself: earlier rows (published) appear first.
-    await waitForEnqueue(id2);
-    {
-      const start = Date.now();
-      for (;;) {
-        const n = await prisma.webhookDelivery.count({
-          where: { subscriptionId: subId, entityId: id2, action: 'unpublished' },
-        });
-        if (n > 0) break;
-        if (Date.now() - start > 15000) throw new Error('tombstone enqueue timeout');
-        await new Promise((r) => setTimeout(r, 200));
-      }
-    }
+    await waitForDelivery({ subscriptionId: subId, entityId: id2, action: 'unpublished' });
     for (let i = 0; i < 3; i++) {
       await prisma.webhookDelivery.updateMany({
         where: { subscriptionId: subId, entityId: id2 },
