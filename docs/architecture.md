@@ -66,8 +66,9 @@ Editors ──▶ Dashboard (Vercel) ──▶ Dashboard /api/v1 proxy ──▶
   authoritative auth enforcer.
 - **API → database:** Prisma over `DATABASE_URL` is the only database
   path. On `main` there is no pooled/unpooled split in code (the
-  `DATABASE_URL_UNPOOLED`/`directUrl` + S3 storage variant exists only
-  on unmerged branch `feat/render-free-deployment`).
+  `DATABASE_URL_UNPOOLED`/`directUrl` variant — unrelated to storage —
+  exists only on unmerged branch `feat/render-free-deployment`; the
+  Tigris S3 storage was implemented separately and merged in PR #93).
 - **Infra as code:** no Vercel config is committed; repo-root
   `render.yaml` is a prepared-but-not-applied Render Blueprint adapted
   to the shipped code — do not sync it without checking the panel

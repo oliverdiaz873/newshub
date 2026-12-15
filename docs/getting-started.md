@@ -48,6 +48,12 @@ refresh (`apps/api/src/main.ts`). Its default is
 `http://localhost:3212` (the E2E dashboard), so local dashboard
 development on `:3002` must override it to `http://localhost:3002`.
 
+Media storage locally uses the filesystem provider (`MEDIA_DIR`,
+default `./storage`) — no S3 variables needed. Production uses
+`STORAGE_PROVIDER=s3` with the `S3_*` variables documented in
+`apps/api/.env.example` and `docs/deployment.md`; never copy
+production credentials into a local `.env` committed anywhere.
+
 ## Development
 
 Run each app in its own terminal:

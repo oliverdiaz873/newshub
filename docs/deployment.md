@@ -15,6 +15,15 @@ this repository. Facts below are labelled by evidence:
   /api/v1/health/ready` → `ready`; storefront home rendered published
   content in Spanish; dashboard login page loaded its shell). A
   one-day check is a snapshot, not a permanent guarantee.
+- **Confirmed by the project owner (2026-12-15)** — Render production
+  variables for Tigris are set (`STORAGE_PROVIDER=s3`,
+  `S3_BUCKET=newshub-media-prod`, `S3_ENDPOINT`, `S3_REGION=auto`,
+  keys present; values never recorded here), the deployed commit
+  includes PR #93, production uploads through the Dashboard were
+  tested and load correctly, and the Dashboard build variable
+  `NEXT_PUBLIC_STOREFRONT_URL` was corrected and redeployed. Owner
+  confirmation is labelled as such wherever used below; it is not a
+  repo-backed fact.
 - `NOT VERIFIED` — reported by the project owner or implied by the
   running services, but not confirmable from this repository in this
   phase (no panel access). Never treat these as repo-backed facts.
@@ -26,7 +35,7 @@ this repository. Facts below are labelled by evidence:
 | API (`apps/api`, NestJS + Prisma) | Render web service, Docker image from `apps/api/Dockerfile` | <https://newshub-mc3o.onrender.com> | URL verified by read-only check 2026-12-14; Dockerfile CMD is `node dist/main.js` (repo) |
 | Storefront (`apps/storefront`, Next.js) | Vercel | <https://newshub-web-two.vercel.app> | URL verified by read-only check 2026-12-14; no Vercel config in repo |
 | Dashboard (`apps/dashboard`, Next.js) | Vercel | <https://newshub-dashboard-blue.vercel.app> | URL verified by read-only check 2026-12-14; no Vercel config in repo |
-| Database (PostgreSQL) | Neon project `newshub-prod`, branch `production` | — (connection string is a secret env value) | `NOT VERIFIED` from this repo: reported production topology; connecting credentials and panel settings are outside the repo |
+| Database (PostgreSQL) | Neon project `newshub-prod`, branch `production` | — (connection string is a secret env value) | Project/branch confirmed by owner + verified by read-only SELECT inventory 2026-12-15 (42 published articles, 3 opinions, 43 `media_assets` rows); connection-string form `NOT VERIFIED` from this repo |
 
 Each app deploys independently. CI has **no deploy job** (see
 [CI](#ci)); deploys are triggered by the hosting platforms over the
@@ -45,7 +54,9 @@ Editors ──▶ Dashboard (Vercel) ──HTTPS──▶ Dashboard /api/v1 prox
   in `apps/storefront/src/shared/config/site.ts` is a legacy
   `pre-advanced-websites-news-next.vercel.app` URL and is **not** the
   production URL above; production must set `NEXT_PUBLIC_SITE_URL`
-  explicitly in Vercel (`NOT VERIFIED` value).
+  explicitly in Vercel (panel value not in this repo; its effect —
+  canonical/Open Graph/sitemap on the production domain — verified by
+  read-only checks 2026-12-14).
 - **Dashboard → API:** production uses the same-origin proxy
   (`apps/dashboard/app/api/v1/[...path]/route.ts` →
   `apps/dashboard/shared/api/proxy.server.ts`): the browser calls the
@@ -53,13 +64,18 @@ Editors ──▶ Dashboard (Vercel) ──HTTPS──▶ Dashboard /api/v1 prox
   time) and Next.js forwards server-side to `API_PROXY_TARGET` (a
   server-only runtime variable). This keeps the `SameSite=Lax` refresh
   cookie first-party. If `API_PROXY_TARGET` is missing/invalid, the
-  proxy returns `503 proxy_not_configured`. Panel values are
-  `NOT VERIFIED` from this repo.
+  proxy returns `503 proxy_not_configured`. Its presence in production
+  was verified by behavior (the proxy forwards `/api/v1/health`
+  successfully, read-only check 2026-12-14); the panel value itself
+  is not recorded in this repo.
 - **API → database:** Prisma reads `DATABASE_URL` (see
   [Database](#database)). On `main` the schema declares only
   `url = env("DATABASE_URL")` — there is no `directUrl` /
-  `DATABASE_URL_UNPOOLED` split in the shipped code (that split exists
-  only on the unmerged branch discussed under [Render](#render-api)).
+  `DATABASE_URL_UNPOOLED` split in the shipped code. That pooled/
+  unpooled split (unrelated to storage) still exists only on the
+  unmerged `feat/render-free-deployment` changes discussed under
+  [Render](#render-api); the Tigris storage from that work was
+  implemented separately and merged via PR #93.
 
 ## Overview
 
@@ -83,7 +99,7 @@ Editors ──▶ Dashboard (Vercel) ──HTTPS──▶ Dashboard /api/v1 prox
 | Local Docker stack | EXISTS, configured | `compose.yaml` + `.env.docker.example` (ADR-018); loopback-only, independent volumes |
 | Local E2E (Docker) | EXISTS, configured | `compose.e2e.yaml` (project `newshub-e2e`) via `apps/e2e/scripts/e2e-docker.mjs`; Playwright runs on the host against containers on ports 3210–3213 |
 | CI (`ubuntu-latest` runners) | EXISTS, configured | `.github/workflows/ci.yml` |
-| Production (Render + Vercel + Neon) | EXISTS (URLs verified 2026-12-14) | Table above; panel configuration `NOT VERIFIED` from this repo |
+| Production (Render + Vercel + Neon + Tigris) | EXISTS (URLs verified 2026-12-14; Tigris configured per owner confirmation 2026-12-15) | Table above; panel details beyond the confirmed variables `NOT VERIFIED` from this repo |
 | Vercel Preview | `NOT VERIFIED` | No `vercel.json`, deploy workflow, or preview settings in repo; triggers/env wiring cannot be confirmed from the repository |
 | Staging | NOT PRESENT | No dedicated staging environment is currently configured |
 
@@ -187,39 +203,44 @@ service builds the multi-stage Docker image in `apps/api/Dockerfile`
 (context `apps/api`, final `CMD ["node", "dist/main.js"]`), listens on
 the platform-provided `PORT` (falling back to `3001` locally — the
 current `main.ts` reads `process.env.PORT`), and answers health checks
-at `/api/v1/health`. Service name, plan, region, deploy trigger, and
-the exact env values in the Render panel are `NOT VERIFIED` from this
-repo.
+at `/api/v1/health`. Per owner confirmation (2026-12-15), the deployed
+commit includes PR #93 and the Tigris variables are set in the panel
+(names in [Environment Variables](#environment-variables); values
+never recorded here). Service name, plan, region, and deploy trigger
+in the panel remain `NOT VERIFIED` from this repo.
 
 ### `render.yaml` — prepared, NOT applied
 
-The only `render.yaml` in this repository's history was introduced by
-commit `94b091b` ("chore(deploy): prepare Newshub for Render Free") on
-branch `feat/render-free-deployment` and has **not** been merged to
-`main`. That commit also changes application code (S3/Tigris media
-storage, `DATABASE_URL_UNPOOLED` + Prisma `directUrl`, a cookie-CSRF
-guard, dashboard/storefront build guards, an older deployment doc).
-Copied verbatim onto `main`, its Blueprint would therefore lie about
-the shipped code:
+The original `render.yaml` was introduced by commit `94b091b`
+("chore(deploy): prepare Newshub for Render Free") on branch
+`feat/render-free-deployment`; that branch/commit was **not** merged
+as-is. It also changes unrelated application code
+(`DATABASE_URL_UNPOOLED` + Prisma `directUrl`, a cookie-CSRF guard,
+dashboard/storefront build guards, an older deployment doc). The
+storage part was re-implemented in adapted form and merged via
+PR #93 (merge commit `5edb69b`), while the `DATABASE_URL_UNPOOLED`
+split remains only on that unmerged branch. Copied verbatim, the
+original Blueprint would therefore still misdescribe the shipped
+code:
 
 | Blueprint item on `feat/render-free-deployment` | `origin/main` reality |
 |---|---|
 | `DATABASE_URL_UNPOOLED` (`sync: false`) + Prisma `directUrl` | Schema declares only `DATABASE_URL` (`apps/api/prisma/schema.prisma`); the variable is never read |
-| `STORAGE_PROVIDER=s3`, `S3_ENDPOINT`, `S3_BUCKET`, `S3_ACCESS_KEY_ID`, `S3_SECRET_ACCESS_KEY`, `S3_DELIVERY`, `S3_PUBLIC_BASE_URL`, … | No S3 code on `main` (media storage is the local filesystem under `MEDIA_DIR`). **Implemented on branch `feat/tigris-persistent-media-storage` in adapted form:** private bucket, proxy delivery only — no `S3_DELIVERY`/public-URL modes — with `S3_TIMEOUT_MS` (see [Media storage](#media-storage-tigris)) |
+| `STORAGE_PROVIDER=s3`, `S3_ENDPOINT`, `S3_BUCKET`, `S3_ACCESS_KEY_ID`, `S3_SECRET_ACCESS_KEY`, `S3_DELIVERY`, `S3_PUBLIC_BASE_URL`, … | **Implemented on `main` via PR #93 in adapted form:** private bucket, proxy delivery only — no `S3_DELIVERY`/public-URL modes — with `S3_TIMEOUT_MS` (see [Media storage](#media-storage-tigris)). Production variables confirmed set by the owner (2026-12-15); the Blueprint itself remains **not synced** |
 | Service `name: newshub-api` | Production host is `newshub-mc3o.onrender.com`; whether the panel service is named `newshub-api` (with a suffixed subdomain) is `NOT VERIFIED` |
 | `autoDeployTrigger: "off"`, `JWT_SECRET` with `generateValue: true` | Panel values `NOT VERIFIED`; a Blueprint sync that changed the trigger or regenerated the JWT secret would alter the running service |
 
 The `render.yaml` now at the repo root is a **prepared replacement
-adapted to the shipped code**: derived from that branch file with
-`DATABASE_URL_UNPOOLED` removed and `JWT_SECRET` changed to a prompted
-(`sync: false`) secret. On `main` it declared only the variables the
-API read; on branch `feat/tigris-persistent-media-storage` it also
-declares the storage variables this branch's code requires in
-production (`STORAGE_PROVIDER=s3`, `S3_ENDPOINT`, `S3_BUCKET`,
-`S3_ACCESS_KEY_ID`, `S3_SECRET_ACCESS_KEY`, all `sync: false` except
-provider/endpoint values per the Blueprint comments) — see
-[Environment Variables](#environment-variables). It declares only
-variables the API actually reads on the respective code state.
+adapted to the shipped code** (merged with PR #93): derived from that
+branch file with `DATABASE_URL_UNPOOLED` and the public-delivery
+modes removed, `JWT_SECRET` changed to a prompted (`sync: false`)
+secret, and the storage variables the merged code requires in
+production declared (`STORAGE_PROVIDER=s3`, `S3_ENDPOINT`,
+`S3_BUCKET`, `S3_ACCESS_KEY_ID`, `S3_SECRET_ACCESS_KEY` — see
+[Environment Variables](#environment-variables)). It declares only
+variables the API actually reads. The file itself remains **prepared,
+NOT applied**: the production variables were set in the Render panel
+(owner-confirmed 2026-12-15), not by syncing this Blueprint.
 
 > **Do not sync this Blueprint until the Render panel has been checked
 > by a human.** Syncing a Blueprint can create a *new* service (if the
@@ -235,12 +256,16 @@ variables the API actually reads on the respective code state.
 
 ### Media storage (Tigris)
 
-On `main`, uploaded media is written to the local filesystem under
-`MEDIA_DIR` (Docker image default `/data/media`), which does not
-survive redeploys/restarts on an ephemeral-filesystem platform.
-Branch `feat/tigris-persistent-media-storage` implements the durable
-store behind the same `MediaStorage` contract
-(`apps/api/src/modules/media/`):
+Uploads on `main` before PR #93 were written to the local filesystem
+under `MEDIA_DIR` (Docker image default `/data/media`), which does
+not survive redeploys/restarts on an ephemeral-filesystem platform.
+PR #93 (merge commit `5edb69b`, 2026-12-15) merged the durable store
+behind the same `MediaStorage` contract
+(`apps/api/src/modules/media/`); per owner confirmation the
+production variables are set and production uploads through the
+Dashboard were tested loading correctly. The two Newshub buckets are
+`newshub-media-prod` (production) and `newshub-media-dev`
+(development/smoke-test only — never used by Render production):
 
 - **Production (`STORAGE_PROVIDER=s3`):** S3-compatible object store
   (Tigris: endpoint `https://t3.storage.dev`, region `auto`) with a
@@ -257,10 +282,14 @@ store behind the same `MediaStorage` contract
   long-lived published `<img>`/social/SEO consumers). With
   `NODE_ENV=production` the API refuses to boot without
   `STORAGE_PROVIDER=s3` complete — it never silently falls back to
-  ephemeral disk. **Real-bucket compatibility is `NOT VERIFIED`** until
-  a smoke test runs against an authorized development bucket
-  (PUT/HEAD/GET/DELETE with SHA-256 comparison); unit tests use a
-  simulated transport and the official SigV4 test vectors.
+  ephemeral disk. **Real-bucket compatibility verified 2026-12-15:**
+  a smoke test against the development bucket `newshub-media-dev`
+  passed PUT/HEAD/GET/DELETE with SHA-256 comparison, SigV4 region
+  `auto`, anonymous-access denial (403 unauthenticated), and the real
+  `S3StorageService` integration; production uploads through the
+  Dashboard were also tested loading correctly (owner-confirmed).
+  Unit tests additionally use a simulated transport and the official
+  SigV4 test vectors.
 - **Access model (important):** a private bucket does **not** provide
   per-publication authorization. The content route is a public
   capability-by-UUID route: anyone holding the URL of an
@@ -309,8 +338,8 @@ The dashboard proxy aborts upstream calls after 120 s explicitly to
 cover Render Free cold-start spin-up (~1 min)
 (`apps/dashboard/shared/api/proxy.server.ts`), and the dashboard
 function cap is 180 s. Expect cold-start latency after idle periods on
-the free plan; plan details in the panel are `NOT VERIFIED` from this
-repo.
+the free plan (plan confirmed by the project owner, 2026-12-15;
+region/trigger details in the panel remain `NOT VERIFIED` here).
 
 ## Vercel (frontends)
 
@@ -325,13 +354,20 @@ repo.
   site URL comes from `NEXT_PUBLIC_SITE_URL`; the in-code fallback is
   the legacy `https://pre-advanced-websites-news-next.vercel.app`, so
   a production build without the variable would emit wrong canonical
-  URLs — the panel value is `NOT VERIFIED`.
+  URLs. The panel value itself is not in this repo; its *effect* was
+  verified by read-only checks (canonical/Open Graph/sitemap/robots
+  on the production domain, 2026-12-14).
 - **Dashboard production URL:**
   <https://newshub-dashboard-blue.vercel.app> (verified 2026-12-14,
   login page). Production builds need `NEXT_PUBLIC_API_URL`; in proxy
   mode it is the same-origin `/api/v1` path and the server-only
   `API_PROXY_TARGET` runtime variable must point at the Render API
-  origin. Both values are `NOT VERIFIED` from this repo.
+  origin (presence verified by behavior: the proxy forwards
+  `/api/v1/health` successfully). Legacy-image previews additionally
+  need the build-time `NEXT_PUBLIC_STOREFRONT_URL` set to the
+  storefront production origin — corrected and redeployed
+  (owner-confirmed 2026-12-15); unset, the build bakes in a
+  `localhost:3000` fallback and legacy thumbnails break.
 - Preview deployments, if any, cannot be verified from this
   repository — do not assume preview behaves like production.
 
@@ -365,11 +401,11 @@ was checked against the code on `main`.
 | `TEST_DATABASE_URL` | tests only | API jest e2e setup | `npm run test:e2e` cannot run |
 | `ALLOW_DESTRUCTIVE_SEED` | prod seed opt-in only | seed guard | Destructive seed refused in production |
 
-`DATABASE_URL_UNPOOLED` is **not** read by the code on `main` nor on
-`feat/tigris-persistent-media-storage` (it exists only on the unmerged
-`feat/render-free-deployment` changes) and must not be relied on. The
-`STORAGE_PROVIDER`/`S3_*` names above are read only by this branch's
-code; on unmodified `main` builds they have no effect.
+`DATABASE_URL_UNPOOLED` is **not** read by the code on `main`
+(including the merged Tigris implementation, PR #93); it exists only
+on the unmerged `feat/render-free-deployment` changes and must not be
+relied on. The `STORAGE_PROVIDER`/`S3_*` names above are read by the
+merged `main` code and are required in production (fail-fast).
 
 ### Storefront (`apps/storefront`)
 
@@ -385,17 +421,15 @@ code; on unmodified `main` builds they have no effect.
 | Variable | Required | Notes |
 |---|---|---|
 | `NEXT_PUBLIC_API_URL` | required in prod | Build-time; absolute API base locally, `/api/v1` (same-origin) in proxy-mode production |
-| `NEXT_PUBLIC_STOREFRONT_URL` | where legacy images are shown | Build-time origin for legacy seeded images |
+| `NEXT_PUBLIC_STOREFRONT_URL` | required in prod builds that show legacy images | **Build-time** origin prepended to legacy `/images/...` URLs (`media-url.ts`). Production value: `https://newshub-web-two.vercel.app` (corrected + redeployed, owner-confirmed 2026-12-15). Unset at build → baked-in `http://localhost:3000` fallback breaks legacy previews |
 | `API_PROXY_TARGET` | required in proxy mode (server-only runtime) | `proxy.server.ts` `resolveProxyTarget`; missing/invalid → proxy returns `503`. Never prefix with `NEXT_PUBLIC_` |
 
 ### E2E / CI
 
 `E2E_DATABASE_URL`, `E2E_*_EMAIL`/`E2E_*_PASSWORD`, `E2E_JWT_SECRET`
 (required, no fallback), optional `E2E_API_URL` — CI job env and local
-gitignored files only. Known gap: `API_PROXY_TARGET` is required by
-dashboard code in proxy mode but is not yet listed in
-`apps/dashboard/.env.example` on `main`; it is documented here until
-that example is updated in a code change.
+gitignored files only. `API_PROXY_TARGET` (required by dashboard
+code in proxy mode) is documented in `apps/dashboard/.env.example`.
 
 Secret values live only in gitignored local files, CI job env, or
 hosting-panel settings. **Never commit real secrets.** See
@@ -497,16 +531,16 @@ host/panel manually.
   projects/env, Neon project/branch settings) is defined outside this
   repository and marked `NOT VERIFIED` above; production cannot be
   reproduced from `main` alone until an operator records/applies it.
-- `render.yaml` is prepared but **not applied**. The
-  `DATABASE_URL_UNPOOLED`/`directUrl` split exists only on unmerged
-  branch `feat/render-free-deployment`; the adapted S3/Tigris storage
-  (private bucket + proxy delivery) is implemented on branch
-  `feat/tigris-persistent-media-storage`.
-- Media durability: on `main`, uploads live on the local filesystem
-  (`MEDIA_DIR`) and do not survive redeploys/restarts; the Tigris
-  branch fixes this for new uploads once configured, but real-bucket
-  compatibility is `NOT VERIFIED` until the development-bucket smoke
-  test runs, and the public content route remains
+- `render.yaml` is prepared but **not applied/synced** (production
+  variables were set in the panel directly, owner-confirmed
+  2026-12-15). The `DATABASE_URL_UNPOOLED`/`directUrl` split exists
+  only on unmerged branch `feat/render-free-deployment`; the adapted
+  S3/Tigris storage (private bucket + proxy delivery) is merged on
+  `main` via PR #93.
+- Media durability: new uploads persist in Tigris (`newshub-media-prod`,
+  configured per owner confirmation; development smoke test passed
+  2026-12-15). Legacy `/images/...` assets intentionally stay in the
+  Storefront repo (no migration); the public content route remains
   capability-by-UUID (see [Media storage](#media-storage-tigris)).
 - Free-plan cold starts: Render Free spin-down means the first request
   after idle can take ~1 min (dashboard proxy timeout is sized for
@@ -518,9 +552,9 @@ host/panel manually.
   probe `/es` and `/login` instead).
 - `DASHBOARD_URL` default targets the E2E origin; local dev must
   override it (fragile if forgotten).
-- `API_PROXY_TARGET` is required by dashboard code in proxy mode but
-  is missing from `apps/dashboard/.env.example` on `main` (documented
-  here; example update pending a code change).
+- Panel-internal details that remain `NOT VERIFIED` from this repo:
+  Render service name/plan/region/deploy trigger and Neon
+  connection-string form (see the evidence labels at the top).
 
 ## Source References
 
