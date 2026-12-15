@@ -16,4 +16,17 @@ describe('coverUrl', () => {
   it('returns empty string without cover', () => {
     expect(coverUrl(null)).toBe('');
   });
+
+  it('uses API_PUBLIC_URL for uploaded objects (unchanged for Tigris bytes delivery)', () => {
+    const saved = process.env.API_PUBLIC_URL;
+    process.env.API_PUBLIC_URL = 'https://newshub-mc3o.onrender.com';
+    try {
+      expect(coverUrl({ id: '11111111-1111-4111-8111-111111111111', storageKey: 'ab/12345678-1234-1234-1234-123456789012.jpg' })).toBe(
+        'https://newshub-mc3o.onrender.com/api/v1/media/11111111-1111-4111-8111-111111111111/content',
+      );
+    } finally {
+      if (saved === undefined) delete process.env.API_PUBLIC_URL;
+      else process.env.API_PUBLIC_URL = saved;
+    }
+  });
 });
