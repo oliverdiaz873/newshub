@@ -9,6 +9,7 @@
     "build": "next build",
     "start": "next start --port 3002",
     "lint": "eslint",
+    "test": "node --test shared/api/proxy.test.ts",
     "type-check": "tsc --noEmit"
   },
   "dependencies": {
