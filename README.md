@@ -1,82 +1,149 @@
-# Pre-Advanced Websites – News (Next.js Edition)
+# Newshub
 
-A pre-advanced level and fully responsive news website built with modern frontend technologies and Next.js.
+Newshub is a bilingual (Spanish / English) digital news platform with a
+public reading site, an editorial back-office, and a REST API backed by
+PostgreSQL. It is an academic and portfolio project that is deployed in
+production.
+
+## Applications
+
+Newshub is a monorepo with four independent apps. There is no root
+`package.json` and no npm workspaces: each app installs and runs from its
+own directory (`apps/<name>/`).
+
+| App | Path | Description | Audience |
+|---|---|---|---|
+| API | `apps/api` | NestJS + Prisma + PostgreSQL editorial API (REST, `/api/v1`) | System — consumed by both frontends |
+| Dashboard | `apps/dashboard` | Next.js editorial back-office (articles, opinions, categories, authors, media, planning, scheduling, history, audit) | **Private** — authenticated editorial staff only |
+| Storefront | `apps/storefront` | Next.js public news site (home, categories, article/opinion detail, search, legal pages, sitemap/robots) | **Public** — unauthenticated readers |
+| E2E harness | `apps/e2e` | Playwright test harness (isolated database, ports `3210`–`3212`) | Development/CI only — not a deployed product |
+
+Browser traffic never touches the database directly. The API is the sole
+application-facing source of truth (see
+[`docs/architecture.md`](docs/architecture.md)):
+
+```text
+PostgreSQL
+  ↓
+NestJS API (/api/v1)
+  ↓
+Storefront (public, reads published content)
+Dashboard (editorial, authenticated writes)
+```
+
+## Production URLs
+
+| Service | URL | Hosting (not configured in this repo — see below) |
+|---|---|---|
+| API | <https://newshub-mc3o.onrender.com> | Render |
+| Dashboard (editorial, authenticated) | <https://newshub-dashboard-blue.vercel.app> | Vercel |
+| Storefront (public) | <https://newshub-web-two.vercel.app> | Vercel |
+
+These URLs responded to read-only checks on 2026-12-14 (`GET
+/api/v1/health` and `/api/v1/health/ready` on the API, the storefront
+home in Spanish, and the dashboard login page). Hosting-provider panel
+settings, environment values, and database-project details are **not**
+in this repository; items that could not be verified from the code in
+this phase are marked `NOT VERIFIED` in
+[`docs/deployment.md`](docs/deployment.md). A prepared-but-not-applied
+Render Blueprint for the API is documented there and in `render.yaml`.
+
+## Tech stack
+
+Versions below are taken from each app's committed `package.json` on
+`main`; each app is the authority for its own dependencies.
+
+- **API** (`apps/api`): NestJS 11, Prisma 6, PostgreSQL, JWT access
+  tokens + rotating HttpOnly refresh cookies, helmet, throttling.
+- **Storefront & Dashboard**: Next.js 16 (App Router), React 19,
+  TypeScript, `next-intl`. The storefront additionally uses Tailwind CSS.
+- **E2E** (`apps/e2e`): Playwright against an isolated test database.
+- **Local containers (optional)**: `compose.yaml` Docker topology
+  (ADR-018) for a full local stack.
+
+## Local development
+
+Prerequisites: Node.js 24 (CI uses Node 24), npm, and PostgreSQL 17+.
+The native local setup uses a PostgreSQL instance on port `5433` with
+three databases (`newshub_dev`, `newshub_test`, `newshub_e2e`); see
+[`docs/getting-started.md`](docs/getting-started.md) for the full
+walkthrough, including the optional Docker stack.
+
+Install each app from its own directory, then copy each `.env.example`
+to its local (gitignored) env file and adjust hosts/ports. Never commit
+real env files or secrets.
+
+```bash
+cd apps/api && npm install
+cd ../storefront && npm install
+cd ../dashboard && npm install
+cd ../e2e && npm install          # only needed for the E2E harness
+```
+
+Database (API directory):
+
+```bash
+cd apps/api
+npx prisma migrate deploy
+npx prisma generate
+npm run prisma:seed               # optional dev fixtures; blocked in production without ALLOW_DESTRUCTIVE_SEED=true
+```
+
+Run each app in its own terminal:
+
+```bash
+cd apps/api       && npm run dev  # API on :3001 (tsx watch)
+cd apps/storefront && npm run dev # public site on :3000 (runs build:locales first)
+cd apps/dashboard  && npm run dev # editorial back-office on :3002
+```
+
+Key environment variables (names only — see the per-app `.env.example`
+files and [`docs/deployment.md`](docs/deployment.md) for details):
+`DATABASE_URL`, `JWT_SECRET`, `DASHBOARD_URL`, `STOREFRONT_URL`,
+`API_PUBLIC_URL`, and — on the Tigris media-storage branch —
+`STORAGE_PROVIDER=s3` with `S3_ENDPOINT`, `S3_BUCKET`,
+`S3_ACCESS_KEY_ID`, `S3_SECRET_ACCESS_KEY` for the private object
+store that persists editorial uploads (API); `NEXT_PUBLIC_API_URL`, `NEXT_PUBLIC_SITE_URL`
+(storefront); `NEXT_PUBLIC_API_URL`, `NEXT_PUBLIC_STOREFRONT_URL`,
+and server-only `API_PROXY_TARGET` for the dashboard same-origin API
+proxy.
+
+Quality gates per app (run from the app directory): `npm run lint`,
+`npm run type-check`, `npm run build`; the API additionally has
+`npm test` and `npm run test:e2e`. CI (`.github/workflows/ci.yml`) runs
+four independent jobs (`api`, `storefront`, `dashboard`, `e2e`) on pull
+requests to `main` and on pushes to `main`. There is no deploy job in
+CI, and no Prettier step in CI.
+
+## Internationalization
+
+The storefront supports Spanish (`es`, default) and English (`en`) via
+`next-intl`: static UI translations live in
+`apps/storefront/src/i18n/locales/{locale}/*.json` and are compiled by
+`build:locales` (runs before `dev`/`build`) into
+`apps/storefront/messages/{locale}.json`. Content translations
+(articles, opinions, categories, authors) are data, served by the API
+from the `locales` table. Dashboard UI strings likewise ship in Spanish
+and English message files.
 
 ## Documentation
 
-Start with [docs/getting-started.md](docs/getting-started.md).
+Start with [`docs/getting-started.md`](docs/getting-started.md).
+Canonical references:
 
-Core documentation:
-
-- [Architecture](docs/architecture.md)
-- [Folder Structure](docs/folder-structure.md)
-- [Features](docs/features/README.md)
-
-## Project Overview
-Pre-Advanced Websites – News (Next.js Edition) is a pre-advanced level web project focused on building a professional news website using modern frameworks like Next.js and Tailwind CSS.
-
-This project represents an evolution from the React version, leveraging the power of Next.js to provide server-side rendering, static generation, and optimized performance. It features a more scalable, component-based architecture with enhanced SEO capabilities and improved developer experience.
-
-The website simulates a digital news platform with a modern UI, prioritizing performance, responsiveness, clean design, and server-side optimization.
-
-## Features
-- Fully responsive design for all screen sizes.
-- Component-based architecture using React and Next.js.
-- News-oriented layout with sections for headlines and articles.
-- Server-side rendering (SSR) and static site generation (SSG) with Next.js.
-- Styled using Tailwind CSS for a modern UI approach.
-- Type-safe development with TypeScript.
-- Interactive elements and dynamic rendering.
-- Optimized performance with Next.js Image component and code splitting.
-- Enhanced SEO with Next.js meta tags and dynamic routing.
-- Frontend-focused project with Next.js capabilities.
-
-## Technologies Used
-- HTML5 – Semantic markup structure.  
-- CSS3 – Base styling when needed.  
-- JavaScript (ES6+) – Core scripting language.  
-- React – JavaScript library for building user interfaces.  
-- Next.js – React framework for production with SSR and SSG.  
-- TypeScript – Static typing for safer and more maintainable code.  
-- Tailwind CSS – Utility-first styling system.  
-- Next.js App Router – Modern file-based routing system.  
-
-## Responsiveness
-This website is 100% responsive, adapting seamlessly to:
-
-- Mobile devices
-- Tablets
-- Laptops and desktops
-
-Responsiveness is achieved using:
-
-- Tailwind CSS utility classes
-- Flexible and adaptive layouts
-- Modern responsive design principles
-- Next.js responsive image optimization
-
-## Project Purpose
-This project is part of the Pre-Advanced Websites series, designed to:
-
-- Strengthen modern frontend development skills with Next.js
-- Apply React, Next.js, and TypeScript best practices
-- Build scalable and reusable UI components
-- Improve responsive web design techniques
-- Learn server-side rendering and static generation strategies
-- Understand production-ready web application architecture
-
-## Internationalization (i18n)
-This project implements internationalization (i18n) using `next-intl` and Next.js 16 routing.
-
-### Architecture & Pipeline
-1. **Source Translations**: Static UI translations live inside `src/i18n/locales/{locale}/*.json` (e.g. `common.json`, `navbar.json`, `metadata.json`). Dynamic article content and categories live in `src/data/`.
-2. **Compilation Step (`npm run build:locales`)**: This script merges static translation JSONs with dynamic data and produces the final consolidated dictionaries in `messages/{locale}.json` consumed by `next-intl` at runtime.
-3. **Automation**: The script `build:locales` runs automatically before `npm run dev` and `npm run build`.
-4. **Routing**: All client-side navigation uses the localized `Link` component from `@/i18n/routing` instead of standard `next/link` to preserve the user's selected locale and enable fast client-side transitions.
+- [Architecture](docs/architecture.md) — how the system fits together
+- [Deployment](docs/deployment.md) — environments, production topology,
+  env-var inventory, health checks, rollback limits
+- [Security](docs/security.md) — implemented security controls and limits
+- [Folder structure](docs/folder-structure.md)
+- [Source of truth](docs/source-of-truth.md) — authority order when
+  documents and code disagree (implementation first)
+- [Features](docs/features/README.md) — feature specifications
+- [ADRs](docs/adr/README.md) — architectural decisions
+  (`Accepted`/`Proposed`/`Rejected` status per ADR)
+- [Technical debt](docs/technical-debt.md)
+- [Backup & restore runbook](docs/runbooks/backup-restore.md)
 
 ## License
 
-This project is licensed under the MIT License.  
-See the [LICENSE](LICENSE) file for more details.
-
-[![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](https://opensource.org/licenses/MIT)
+MIT — see [LICENSE](LICENSE).

@@ -1,0 +1,126 @@
+# Newshub API — Render Blueprint (PREPARED, NOT APPLIED).
+#
+# Reconciled Blueprint for branch `feat/tigris-persistent-media-storage`,
+# derived from the original Blueprint in commit 94b091b on branch
+# `feat/render-free-deployment` ("chore(deploy): prepare Newshub for
+# Render Free") and from the prepared Blueprint of the documentation
+# branch. That original file was NOT copied verbatim: DATABASE_URL_
+# UNPOOLED (never read — the Prisma schema declares only
+# DATABASE_URL) and the public-bucket S3_DELIVERY/S3_PUBLIC_BASE_URL
+# modes are omitted. The adapted S3 variables below ARE read by this
+# branch's code (private bucket + proxy delivery) and are REQUIRED in
+# production: set them in Render BEFORE deploying this code, or the
+# API refuses to boot (fail-fast; see docs/deployment.md).
+#
+# WARNING — READ BEFORE ANY SYNC:
+# - This file has NOT been synced/applied in Render. Syncing a
+#   Blueprint can create a NEW service, change the deploy trigger, or
+#   prompt for secrets on the existing service.
+# - `name: newshub-api` does NOT match the known production host
+#   https://newshub-mc3o.onrender.com. Confirm the existing service's
+#   name in the Render panel first; if it differs, rename this service
+#   to match BEFORE syncing, or the sync may create a second service.
+# - Confirm every env var NAME below against the panel. Values are
+#   never committed. JWT_SECRET is `sync: false` (prompted) on
+#   purpose: unlike the branch version it must not be auto-generated,
+#   so a sync cannot silently rotate the production signing secret.
+# - `autoDeployTrigger: "off"` keeps deploys manual so migrations run
+#   BEFORE new code serves traffic. Flip to "commit" only when that
+#   order is automated, and only as a deliberate panel decision.
+# - Media persistence: this branch stores uploads in a PRIVATE
+#   S3-compatible bucket (Tigris) and serves them through the API
+#   proxy route. Set the S3_* variables below in the panel BEFORE
+#   deploying this code; pre-existing local objects are not migrated
+#   automatically (see docs/deployment.md). Real-bucket compatibility
+#   is NOT VERIFIED until the development-bucket smoke test passes.
+#
+# Variable guide (exact names the API on this branch reads):
+# | Variable              | Required | Sensitive | Consumed by              | If missing/invalid            |
+# |---|---|---|---|---|
+# | NODE_ENV              | yes (=production, set here) | no | auth cookies, JWT guard  | dev behaviours leak into prod |
+# | PORT                  | platform-provided | no | main.ts listen           | Render injects it; never set |
+# | DATABASE_URL          | yes (sync:false) | YES | Prisma Client + CLI      | API cannot connect at boot    |
+# | JWT_SECRET            | yes (sync:false) | YES | auth tokens              | boot refuses in production    |
+# | JWT_ACCESS_TTL_MIN    | no (15) | no | auth                     | default 15                    |
+# | REFRESH_TTL_DAYS      | no (7) | no | auth cookies             | default 7                     |
+# | DASHBOARD_URL         | yes in prod | no | CORS allowlist           | dashboard origin rejected     |
+# | STOREFRONT_URL        | yes in prod | no | CORS allowlist           | storefront origin rejected    |
+# | API_PUBLIC_URL        | yes (media URLs) | no | cover-url                | defaults to localhost:3001    |
+# | TRUST_PROXY           | yes (=true) | no | Express req.ip/throttler | all users share proxy IP      |
+# | MEDIA_DIR             | no | no | local storage only       | Docker default /data/media    |
+# | THROTTLE_DEFAULT_LIMIT| no (1000) | no | throttler                | default applies; omitted here |
+# | STORAGE_PROVIDER      | yes in prod (=s3, set here) | no | storage-config         | boot refuses in production    |
+# | S3_ENDPOINT           | yes with s3 | no | S3 transport (https)     | boot fails fast               |
+# | S3_BUCKET             | yes with s3 | no | object store (private)   | boot fails fast               |
+# | S3_ACCESS_KEY_ID      | yes with s3 (sync:false) | YES | SigV4 signing      | boot fails fast               |
+# | S3_SECRET_ACCESS_KEY  | yes with s3 (sync:false) | YES | SigV4 signing      | boot fails fast               |
+# | S3_REGION             | no (auto) | no | SigV4 scope              | default auto                  |
+# | S3_TIMEOUT_MS         | no (15000) | no | transport timeout        | omitted here; default applies |
+#
+# NOT read by the API (do not add): DATABASE_URL_UNPOOLED,
+# S3_DELIVERY, S3_PUBLIC_BASE_URL (no public-bucket delivery mode).
+
+services:
+  - type: web
+    runtime: docker
+    # Service name determines the default subdomain (<name>.onrender.com).
+    # NOT VERIFIED against the panel: production is currently reached at
+    # newshub-mc3o.onrender.com. Confirm/rename before the first sync.
+    name: newshub-api
+    plan: free
+    numInstances: 1
+    # Docker build from the repo Dockerfile. Paths are relative to the repo
+    # root (the Blueprint location); the build context is apps/api, which is
+    # where the Dockerfile COPY paths and .dockerignore live.
+    dockerfilePath: ./apps/api/Dockerfile
+    dockerContext: ./apps/api
+    # No `dockerCommand`: the image CMD (`node dist/main.js`) is used.
+    # No `preDeployCommand`: migrations are a separate manual step
+    # (`prisma migrate deploy` from a trusted operator environment,
+    # before deploying code that needs the new schema; see
+    # docs/deployment.md "Database").
+    # No `region`: omitted on purpose — pick a region close to the Neon
+    # project explicitly in the panel before the first sync.
+    # Liveness probe only (no DB dependency; see docs/deployment.md).
+    healthCheckPath: /api/v1/health
+    # Controlled deploys: migrations must run BEFORE new code serves
+    # traffic, so pushes must not auto-deploy. Trigger deploys manually
+    # after the migration step (or flip to `commit` once that order is
+    # automated). Confirm the panel's current trigger before syncing.
+    autoDeployTrigger: "off"
+    envVars:
+      - key: NODE_ENV
+        value: production
+      - key: TRUST_PROXY
+        value: "true"
+      - key: JWT_ACCESS_TTL_MIN
+        value: "15"
+      - key: REFRESH_TTL_DAYS
+        value: "7"
+      # Media storage (this branch): required in production. Set the
+      # bucket/credentials in the panel BEFORE deploying this code.
+      - key: STORAGE_PROVIDER
+        value: s3
+      - key: S3_ENDPOINT
+        value: https://t3.storage.dev
+      - key: S3_REGION
+        value: auto
+      # Prompted in the Dashboard at Blueprint sync — never commit values.
+      # JWT_SECRET is prompted (not generated) so syncing cannot rotate
+      # the signing secret of an already-running service.
+      - key: DATABASE_URL
+        sync: false
+      - key: JWT_SECRET
+        sync: false
+      - key: DASHBOARD_URL
+        sync: false
+      - key: STOREFRONT_URL
+        sync: false
+      - key: API_PUBLIC_URL
+        sync: false
+      - key: S3_BUCKET
+        sync: false
+      - key: S3_ACCESS_KEY_ID
+        sync: false
+      - key: S3_SECRET_ACCESS_KEY
+        sync: false

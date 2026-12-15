@@ -101,9 +101,14 @@ enforcer (401); the dashboard only routes UX redirects.
 - Stricter overrides: `login` **10/min**, `refresh` **20/min**
   (`auth.controller.ts`). Exceeding returns `429` (`rate_limited`,
   covered by `apps/api/test/throttle.e2e-spec.ts`).
-- No `trust-proxy`: the client IP is the direct TCP peer until a real
-  proxy topology exists (noted in code). Limits do not differ by
-  environment except through `THROTTLE_DEFAULT_LIMIT`.
+- `TRUST_PROXY=true` (opt-in, `apps/api/src/main.ts`
+  `configureTrustProxy`) trusts exactly one proxy hop so `req.ip`
+  reflects the forwarded client when the API sits behind a single
+  platform proxy (e.g. Render); any other value keeps the direct TCP
+  peer. Limits do not differ by environment except through
+  `THROTTLE_DEFAULT_LIMIT`. In the dashboard same-origin proxy the
+  forwarded-for entry is sanitised to a single validated IP before
+  forwarding (`apps/dashboard/shared/api/proxy.server.ts`).
 
 ## HTTP Security
 
@@ -132,7 +137,11 @@ enforcer (401); the dashboard only routes UX redirects.
   defaults or throw only in production paths.
 - Secret categories: `JWT_SECRET` (signing; server refuses to boot in
   production without it, insecure dev fallback otherwise),
-  database URLs, E2E passwords/`E2E_JWT_SECRET` (empty placeholders in
+  database URLs, object-storage credentials (`S3_ACCESS_KEY_ID` /
+  `S3_SECRET_ACCESS_KEY` for the private Tigris bucket when
+  `STORAGE_PROVIDER=s3`; backend-only, required in production with
+  fail-fast startup, never exposed to browsers), E2E
+  passwords/`E2E_JWT_SECRET` (empty placeholders in
   `apps/e2e/.env.example`, required at runtime with no fallback),
   CORS origins, token TTLs. Reference files: `apps/api/.env.example`,
   `apps/dashboard/.env.example`, `apps/storefront/.env.example`,
@@ -174,8 +183,10 @@ or pruning policy (TD-004).
 
 - No `Secure` cookie flag outside production (local HTTP dev).
 - No server-side access-token revocation list (bounded by 15-min TTL).
-- Rate limiting is per direct-TCP-peer IP (no `trust-proxy`); trivially
-  shared behind common egress IPs and too coarse behind NAT.
+- Rate limiting keys on the client IP as seen through at most one
+  trusted proxy hop (`TRUST_PROXY=true`); behind NAT/shared egress it
+  remains coarse, and multi-hop proxy chains would need the hop count
+  raised consciously.
 - No per-owner authorization: any `editor` may act on any content.
 - Some guarantees rest on missing API surface rather than database
   constraints (BR-016/BR-018; see `apps/api/docs/business-rules.md`).
@@ -183,7 +194,10 @@ or pruning policy (TD-004).
   without breaking the editorial action.
 - Bulk operations are per-item isolated, with no enclosing
   transaction.
-- No staging/production environment definition, no deploy rollback
+- No staging environment. Production exists (Render API + Vercel
+  frontends + Neon database; URLs in `docs/deployment.md`, verified by
+  read-only check 2026-12-14) but there is no in-repo definition of
+  its panel configuration and no documented automated deploy rollback
   procedure (only DB/media disaster recovery in
   `docs/runbooks/backup-restore.md`).
 - `helmet()` defaults only; no explicit CSP/HSTS configuration.

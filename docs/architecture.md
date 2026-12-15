@@ -37,6 +37,42 @@ Canonical detail lives in specialized docs (linked per section, not
 duplicated here): API/data → `apps/api/docs/`; dashboard →
 `docs/dashboard/`; E2E/coverage/MCP → `apps/e2e/docs/`; decisions → `docs/adr/`.
 
+## Production topology
+
+Each app deploys independently (full detail, evidence labels, and
+`NOT VERIFIED` panel items in `docs/deployment.md`):
+
+| Service | Hosting | URL (verified by read-only check 2026-12-14) |
+|---|---|---|
+| API | Render (Docker image from `apps/api/Dockerfile`) | <https://newshub-mc3o.onrender.com> |
+| Dashboard (Next.js) | Vercel | <https://newshub-dashboard-blue.vercel.app> |
+| Storefront (Next.js) | Vercel | <https://newshub-web-two.vercel.app> |
+| PostgreSQL | Neon | connection string via secret env (`NOT VERIFIED` from this repo) |
+
+```text
+Readers ──▶ Storefront (Vercel) ──▶ API (Render) ──▶ Neon PostgreSQL
+Editors ──▶ Dashboard (Vercel) ──▶ Dashboard /api/v1 proxy ──▶ API (Render)
+```
+
+- **Storefront → API:** fetches `NEXT_PUBLIC_API_URL` (build-time,
+  includes `/api/v1`) server- and client-side; never the database.
+- **Dashboard → API:** same-origin proxy in production. The browser
+  calls the dashboard's own `/api/v1/...`
+  (`NEXT_PUBLIC_API_URL=/api/v1`); the Next.js route handler
+  (`app/api/v1/[...path]/route.ts`) forwards server-side to the API
+  origin in the server-only `API_PROXY_TARGET` variable, keeping the
+  refresh cookie first-party (`SameSite=Lax`). Access tokens stay in
+  `sessionStorage` tab-scoped (ADR-011); the API remains the
+  authoritative auth enforcer.
+- **API → database:** Prisma over `DATABASE_URL` is the only database
+  path. On `main` there is no pooled/unpooled split in code (the
+  `DATABASE_URL_UNPOOLED`/`directUrl` + S3 storage variant exists only
+  on unmerged branch `feat/render-free-deployment`).
+- **Infra as code:** no Vercel config is committed; repo-root
+  `render.yaml` is a prepared-but-not-applied Render Blueprint adapted
+  to the shipped code — do not sync it without checking the panel
+  first (see `docs/deployment.md`).
+
 ## API (`apps/api`)
 
 NestJS modular monolith organized by features (`src/modules/`: articles,
@@ -107,3 +143,11 @@ retention policy (BR-023: terminal webhook deliveries 30 days, actives
 never). Locales are data (`locales` table); content translations are weak
 entities; history (`revisions`/`audit_events`) is append-only and survives
 content deletion by design.
+
+Media bytes are NOT in PostgreSQL: `media_assets.storage_key` holds an
+opaque key resolved by the storage provider — local filesystem
+(`MEDIA_DIR`) in development/E2E, or an S3-compatible private bucket
+(Tigris, `STORAGE_PROVIDER=s3`) in production, served back through the
+API's `/api/v1/media/:id/content` proxy route. Legacy seeded keys
+(`/images/...`) remain storefront-served static paths. See the media
+storage section of `docs/deployment.md`.
