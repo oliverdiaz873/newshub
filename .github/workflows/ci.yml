@@ -86,6 +86,8 @@ jobs:
     defaults:
       run:
         working-directory: apps/dashboard
+    env:
+      NEXT_PUBLIC_API_URL: http://localhost:3001/api/v1
     steps:
       - uses: actions/checkout@v4
 
