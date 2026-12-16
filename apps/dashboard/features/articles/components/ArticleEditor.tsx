@@ -110,6 +110,7 @@ export function ArticleEditor({
   const published = liveStatus === 'published';
 
   function apiErrorMessage(status: number, code: string | null): string {
+    if (code === 'published_edit_forbidden') return t('publishedNotice');
     if (code === 'slug_taken') return t('slugTaken');
     if (code === 'invalid_transition') return t('invalidTransition');
     if (code === 'forbidden') return tc('insufficientRole');
@@ -199,6 +200,7 @@ export function ArticleEditor({
   }
 
   async function persist(action: 'create' | 'save' | 'review'): Promise<string | null> {
+    if (action !== 'create' && published) return null;
     if (!runValidation()) return null;
     setBusy(true);
     setLoadError(null);
@@ -238,6 +240,13 @@ export function ArticleEditor({
       const res = await updateArticle(apiFetch, articleId, body);
       if (!res.ok) {
         const { code } = await readProblem(res);
+        if (code === 'published_edit_forbidden') {
+          // Published concurrently: lock the editor without discarding the
+          // local edits or the dirty state (no markClean, no reload).
+          setLiveStatus('published');
+          notify(t('publishedEditConflict'), 'err');
+          return null;
+        }
         if (code === 'slug_taken') {
           setFieldErrors({ 'es.slug': 'slug' });
           document.getElementById('ae-es-slug')?.focus();
@@ -260,6 +269,7 @@ export function ArticleEditor({
 
   async function runTransition(action: 'publish' | 'unpublish' | 'archive' | 'restore' | 'reject', reason?: string) {
     if (!articleId) return;
+    const wasDirty = dirty;
     setBusy(true);
     try {
       const cleanReason = reason?.trim() ? reason.trim().slice(0, 500) : undefined;
@@ -282,7 +292,10 @@ export function ArticleEditor({
       }
       const updated = (await res.json().catch(() => null)) as { status?: string } | null;
       if (updated?.status) setLiveStatus(updated.status);
-      markClean();
+      // Never rebaseline unsaved local edits on a transition (dirty.ts
+      // contract): they were never persisted, so dirty must survive — e.g.
+      // unpublishing after a save rejected as published_edit_forbidden.
+      if (!wasDirty) markClean();
       notify(action === 'publish' ? t('publishedOk') : action === 'reject' ? t('rejectedOk') : t('saved'), 'ok');
       if (action === 'publish' || action === 'restore') onSaved(articleId);
     } finally {
@@ -365,6 +378,18 @@ export function ArticleEditor({
       )}
 
       <LocaleTabs tab={tab} onTab={setTab} labelEs={t('tabEs')} labelEn={t('tabEn')} panelId="ae-locale-panel" />
+
+      {mode === 'edit' && published && (
+        <div className="nh-card" role="note">
+          <p>
+            <strong>{t('publishedTitle')}</strong>
+          </p>
+          <p>{t('publishedNotice')}</p>
+          <button className="nh-btn primary" type="button" disabled={busy} onClick={() => setConfirm('unpublish')}>
+            {t('unpublishFirst')}
+          </button>
+        </div>
+      )}
 
       {mode === 'edit' && articleId && (
         <div className="nh-row">
@@ -507,15 +532,6 @@ export function ArticleEditor({
             {firstPublishedAt && <span>{t('seoFirstPublished', { date: toLocalLabel(firstPublishedAt) })} </span>}
             {updatedAt && <span>{t('seoLastUpdated', { date: toLocalLabel(updatedAt) })}</span>}
           </p>
-        </div>
-      )}
-
-      {mode === 'edit' && published && (
-        <div className="nh-card" role="note">
-          <p>{t('publishedNotice')}</p>
-          <button className="nh-btn primary" type="button" disabled={busy} onClick={() => setConfirm('unpublish')}>
-            {t('unpublishFirst')}
-          </button>
         </div>
       )}
 
@@ -692,7 +708,7 @@ export function ArticleEditor({
       {confirm === 'unpublish' && (
         <ConfirmDialog
           title={t('actionUnpublish')}
-          message={t('publishedNotice')}
+          message={t('unpublishConfirmMessage')}
           onConfirm={() => {
             setConfirm(null);
             void runTransition('unpublish');

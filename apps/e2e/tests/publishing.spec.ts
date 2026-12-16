@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test';
-import { useApiSession } from '../fixtures/auth';
+import { fetchApiToken, useApiSession } from '../fixtures/auth';
 
 const STOREFRONT = 'http://localhost:3210';
 const STOREFRONT_API = 'http://localhost:3211/api/v1';
@@ -54,6 +54,12 @@ test('publish makes content public, unpublish hides it', async ({ page }) => {
   await page.getByRole('button', { name: 'Publicar' }).click();
   // Published-only editor UI proves the transition (the list is checked later).
   await expect(page.getByRole('button', { name: 'Despublicar para editar' })).toBeVisible();
+  // BR-024: published lock — notice with title, fields disabled, no Save.
+  await expect(page.getByText('Artículo publicado', { exact: true })).toBeVisible();
+  await expect(page.getByText('Para editar este artículo, primero debes despublicarlo.')).toBeVisible();
+  await expect(page.getByLabel('Título', { exact: true }).first()).toBeDisabled();
+  await expect(page.locator('#ae-category')).toBeDisabled();
+  await expect(page.getByRole('button', { name: 'Guardar', exact: true })).toHaveCount(0);
 
   // Separate API propagation from storefront rendering: poll the public
   // endpoint first so a failure here points at the API, not the page.
@@ -74,8 +80,16 @@ test('publish makes content public, unpublish hides it', async ({ page }) => {
   await page.goto(detailUrl);
   // Published items unpublish from the detail editor (confirm dialog).
   await page.getByRole('button', { name: 'Despublicar para editar' }).click();
+  await expect(page.getByRole('dialog')).toContainText('Dejará de ser visible en el sitio público');
   await page.getByRole('dialog').getByRole('button', { name: 'Confirmar' }).click();
   await expect(page.getByRole('button', { name: 'Enviar a revisión' })).toBeVisible();
+  // After unpublishing, ordinary editing works again and persists.
+  const editedTitle = `${TITLE_PUB} editado`;
+  await page.getByLabel('Título', { exact: true }).first().fill(editedTitle);
+  await page.getByRole('button', { name: 'Guardar', exact: true }).click();
+  await expect(page.getByLabel('Título', { exact: true }).first()).toHaveValue(editedTitle, { timeout: 30_000 });
+  await page.reload();
+  await expect(page.getByLabel('Título', { exact: true }).first()).toHaveValue(editedTitle, { timeout: 30_000 });
 
   // ISR/s-maxage (60s) may serve the published version briefly: wait until
   // the unpublish propagates instead of asserting a single snapshot.
@@ -133,4 +147,149 @@ test('archive and restore cycle', async ({ page }) => {
   await row.getByRole('button', { name: 'Eliminar' }).click();
   await page.getByRole('dialog').getByRole('button', { name: 'Eliminar' }).click();
   await expect(page.getByRole('row', { name: new RegExp(TITLE_ARCH) })).toHaveCount(0);
+});
+
+test('published opinion is locked until unpublished (BR-025)', async ({ page }) => {
+  await useApiSession(page);
+  const slug = `e2e-op-pub-${RUN}`;
+  const title = `E2E Opinión publicada ${RUN} titulo largo`;
+  await page.goto('/opinions');
+  await page.getByRole('link', { name: 'Nueva opinión' }).click();
+  await expect(page).toHaveURL('http://localhost:3212/opinions/new');
+  await page.getByLabel('Autor (obligatorio)').selectOption({ index: 1 });
+  await page.getByLabel('Slug', { exact: true }).first().fill(slug);
+  await page.getByLabel('Título', { exact: true }).first().fill(title);
+  await page.getByLabel('Resumen', { exact: true }).first().fill('Resumen suficientemente largo para la validacion.');
+  await page.getByLabel(/Contenido/, { exact: true }).first().fill('Cuerpo de la opinión publicada.');
+  await page.getByRole('button', { name: 'Crear', exact: true }).click();
+  await expect(page).toHaveURL(/\/opinions\/(?!new)[^/]+/, { timeout: 30_000 });
+  const detailUrl = page.url();
+  await expect(page.getByRole('button', { name: 'Enviar a revisión' })).toBeVisible({ timeout: 30_000 });
+  await page.getByRole('button', { name: 'Enviar a revisión' }).click();
+  await page.getByRole('button', { name: 'Publicar' }).click();
+
+  await expect(page.getByText('Opinión publicada', { exact: true })).toBeVisible();
+  await expect(page.getByText('Para editar esta opinión, primero debes despublicarla.')).toBeVisible();
+  await expect(page.getByLabel('Título', { exact: true }).first()).toBeDisabled();
+  await expect(page.getByRole('button', { name: 'Guardar', exact: true })).toHaveCount(0);
+
+  await page.getByRole('button', { name: 'Despublicar para editar' }).click();
+  await expect(page.getByRole('dialog')).toContainText('Dejará de ser visible en el sitio público');
+  await page.getByRole('dialog').getByRole('button', { name: 'Confirmar' }).click();
+  await expect(page.getByLabel('Título', { exact: true }).first()).toBeEnabled();
+
+  const editedTitle = `${title} editada`;
+  await page.getByLabel('Título', { exact: true }).first().fill(editedTitle);
+  await page.getByRole('button', { name: 'Guardar', exact: true }).click();
+  await page.reload();
+  await expect(page.getByLabel('Título', { exact: true }).first()).toHaveValue(editedTitle, { timeout: 30_000 });
+
+  const id = detailUrl.split('/').pop();
+  const headers = { Authorization: `Bearer ${await fetchApiToken()}`, 'Content-Type': 'application/json' };
+  const res = await fetch(`${STOREFRONT_API}/opinions/${id}`, { method: 'DELETE', headers });
+  expect(res.status).toBe(204);
+});
+
+test('published article lock copy renders in English', async ({ page }) => {
+  await useApiSession(page);
+  await page.addInitScript(() => window.localStorage.setItem('newshub-locale', 'en'));
+  const headers = { Authorization: `Bearer ${await fetchApiToken()}`, 'Content-Type': 'application/json' };
+  const cats = (await (await fetch(`${STOREFRONT_API}/editorial/categories?locale=es&limit=100`, { headers })).json()) as {
+    data: Array<{ id: string }>;
+  };
+  const slug = `e2e-pub-en-${RUN}`;
+  const title = `E2E Published EN ${RUN} title long`;
+  const created = (await (
+    await fetch(`${STOREFRONT_API}/articles`, {
+      method: 'POST',
+      headers,
+      body: JSON.stringify({
+        categoryId: cats.data[0].id,
+        translations: [
+          { locale: 'es', slug, title, summary: 'Resumen suficientemente largo para la validacion.', content: ['Cuerpo en ingles.'] },
+        ],
+      }),
+    })
+  ).json()) as { id: string };
+  await fetch(`${STOREFRONT_API}/articles/${created.id}`, {
+    method: 'PATCH',
+    headers,
+    body: JSON.stringify({ status: 'review' }),
+  });
+  const pub = await fetch(`${STOREFRONT_API}/articles/${created.id}/publish`, { method: 'POST', headers });
+  expect(pub.ok).toBe(true);
+
+  await page.goto(`/articles/${created.id}`);
+  await expect(page.getByText('Published article', { exact: true })).toBeVisible({ timeout: 30_000 });
+  await expect(page.getByText('first unpublish it')).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Unpublish to edit' })).toBeVisible();
+  await expect(page.getByLabel('Title', { exact: true }).first()).toBeDisabled();
+
+  const del = await fetch(`${STOREFRONT_API}/articles/${created.id}`, { method: 'DELETE', headers });
+  expect(del.status).toBe(204);
+});
+
+test('concurrent publish locks the editor and preserves unsaved edits (BR-024)', async ({ page }) => {
+  await useApiSession(page);
+  const headers = { Authorization: `Bearer ${await fetchApiToken()}`, 'Content-Type': 'application/json' };
+  const cats = (await (await fetch(`${STOREFRONT_API}/editorial/categories?locale=es&limit=100`, { headers })).json()) as {
+    data: Array<{ id: string }>;
+  };
+  const slug = `e2e-conc-${RUN}`;
+  const title = `E2E Concurrencia ${RUN} titulo largo`;
+  const created = (await (
+    await fetch(`${STOREFRONT_API}/articles`, {
+      method: 'POST',
+      headers,
+      body: JSON.stringify({
+        categoryId: cats.data[0].id,
+        translations: [
+          { locale: 'es', slug, title, summary: 'Resumen suficientemente largo para la validacion.', content: ['Cuerpo concurrente.'] },
+        ],
+      }),
+    })
+  ).json()) as { id: string };
+  await fetch(`${STOREFRONT_API}/articles/${created.id}`, {
+    method: 'PATCH',
+    headers,
+    body: JSON.stringify({ status: 'review' }),
+  });
+
+  await page.goto(`/articles/${created.id}`);
+  const titleInput = page.getByLabel('Título', { exact: true }).first();
+  await expect(titleInput).toBeVisible({ timeout: 30_000 });
+  const localTitle = `${title} sin guardar`;
+  await titleInput.fill(localTitle);
+  await expect(page.getByText('Cambios sin guardar.')).toBeVisible();
+
+  // Another actor publishes the article behind the user's back.
+  const pub = await fetch(`${STOREFRONT_API}/articles/${created.id}/publish`, { method: 'POST', headers });
+  expect(pub.ok).toBe(true);
+
+  await page.getByRole('button', { name: 'Guardar', exact: true }).click();
+  await expect(page.getByText('tus cambios no se han guardado')).toBeVisible();
+  await expect(page.getByText('Artículo publicado', { exact: true })).toBeVisible();
+  await expect(titleInput).toBeDisabled();
+  await expect(titleInput).toHaveValue(localTitle);
+
+  // The rejected save wrote nothing: the server keeps the original title.
+  const editorial = (await (await fetch(`${STOREFRONT_API}/editorial/articles/${created.id}`, { headers })).json()) as {
+    translations: Array<{ locale: string; title: string }>;
+  };
+  expect(editorial.translations.find((tr) => tr.locale === 'es')?.title).toBe(title);
+
+  // Unpublishing from the dashboard keeps the local edits, still dirty.
+  await page.getByRole('button', { name: 'Despublicar para editar' }).click();
+  await page.getByRole('dialog').getByRole('button', { name: 'Confirmar' }).click();
+  await expect(titleInput).toBeEnabled();
+  await expect(titleInput).toHaveValue(localTitle);
+  await expect(page.getByText('Cambios sin guardar.')).toBeVisible();
+
+  await page.getByRole('button', { name: 'Guardar', exact: true }).click();
+  await expect(titleInput).toHaveValue(localTitle, { timeout: 30_000 });
+  await page.reload();
+  await expect(page.getByLabel('Título', { exact: true }).first()).toHaveValue(localTitle, { timeout: 30_000 });
+
+  const del = await fetch(`${STOREFRONT_API}/articles/${created.id}`, { method: 'DELETE', headers });
+  expect(del.status).toBe(204);
 });

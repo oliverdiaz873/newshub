@@ -234,6 +234,175 @@ describe('F4 publishing (e2e)', () => {
       .expect(204);
   });
 
+  it('rejects ordinary edits of published articles (BR-024)', async () => {
+    const at = await token();
+    const auth = `Bearer ${at}`;
+    const created = await request(app.getHttpServer())
+      .post('/api/v1/articles')
+      .set('Authorization', auth)
+      .send({ categoryId: ids.category, translations: [{ ...ES, slug: 'ciclo-pub-edit' }] })
+      .expect(201);
+    const id = created.body.id as string;
+    await request(app.getHttpServer())
+      .patch(`/api/v1/articles/${id}`)
+      .set('Authorization', auth)
+      .send({ status: 'review' })
+      .expect(200);
+    await request(app.getHttpServer())
+      .post(`/api/v1/articles/${id}/publish`)
+      .set('Authorization', auth)
+      .expect(200);
+
+    const editedTitle = 'Titulo editado que no debe entrar';
+    const edited = { ...ES, slug: 'ciclo-pub-edit', title: editedTitle };
+    const patchTitle = await request(app.getHttpServer())
+      .patch(`/api/v1/articles/${id}`)
+      .set('Authorization', auth)
+      .send({ translations: [edited] })
+      .expect(409);
+    expect(patchTitle.body.code).toBe('published_edit_forbidden');
+
+    const patchFlags = await request(app.getHttpServer())
+      .patch(`/api/v1/articles/${id}`)
+      .set('Authorization', auth)
+      .send({ isBreaking: true, isFeatured: true })
+      .expect(409);
+    expect(patchFlags.body.code).toBe('published_edit_forbidden');
+
+    // Identical (no-op) PATCH is rejected too.
+    const patchNoop = await request(app.getHttpServer())
+      .patch(`/api/v1/articles/${id}`)
+      .set('Authorization', auth)
+      .send({ translations: [{ ...ES, slug: 'ciclo-pub-edit' }] })
+      .expect(409);
+    expect(patchNoop.body.code).toBe('published_edit_forbidden');
+
+    const editorial = await request(app.getHttpServer())
+      .get(`/api/v1/editorial/articles/${id}`)
+      .set('Authorization', auth)
+      .expect(200);
+    expect(editorial.body.status).toBe('published');
+    expect(editorial.body.isBreaking).toBe(false);
+    expect(editorial.body.isFeatured).toBe(false);
+    expect(editorial.body.translations).toHaveLength(1);
+    expect(editorial.body.translations[0].title).toBe(ES.title);
+
+    const pub = await request(app.getHttpServer())
+      .get('/api/v1/articles/ciclo-pub-edit?locale=es')
+      .expect(200);
+    expect(pub.body.title).toBe(ES.title);
+
+    await request(app.getHttpServer())
+      .post(`/api/v1/articles/${id}/unpublish`)
+      .set('Authorization', auth)
+      .expect(200);
+    const after = await request(app.getHttpServer())
+      .patch(`/api/v1/articles/${id}`)
+      .set('Authorization', auth)
+      .send({ translations: [edited] })
+      .expect(200);
+    expect(after.body.translations[0].title).toBe(editedTitle);
+
+    await request(app.getHttpServer())
+      .patch(`/api/v1/articles/${id}`)
+      .set('Authorization', auth)
+      .send({ status: 'review' })
+      .expect(200);
+    await request(app.getHttpServer())
+      .post(`/api/v1/articles/${id}/publish`)
+      .set('Authorization', auth)
+      .expect(200);
+    await request(app.getHttpServer())
+      .delete(`/api/v1/articles/${id}`)
+      .set('Authorization', auth)
+      .expect(204);
+  });
+
+  it('rejects ordinary edits of published opinions (BR-025)', async () => {
+    const at = await token();
+    const auth = `Bearer ${at}`;
+    const otherAuthor = await prisma.author.create({ data: { slug: 'otra-pluma' } });
+    const created = await request(app.getHttpServer())
+      .post('/api/v1/opinions')
+      .set('Authorization', auth)
+      .send({ authorId: ids.author, translations: [{ ...ES, slug: 'op-pub-edit' }] })
+      .expect(201);
+    const id = created.body.id as string;
+    await request(app.getHttpServer())
+      .patch(`/api/v1/opinions/${id}`)
+      .set('Authorization', auth)
+      .send({ status: 'review' })
+      .expect(200);
+    await request(app.getHttpServer())
+      .post(`/api/v1/opinions/${id}/publish`)
+      .set('Authorization', auth)
+      .expect(200);
+
+    const editedTitle = 'Titulo editado que no debe entrar';
+    const edited = { ...ES, slug: 'op-pub-edit', title: editedTitle };
+    const patchTitle = await request(app.getHttpServer())
+      .patch(`/api/v1/opinions/${id}`)
+      .set('Authorization', auth)
+      .send({ translations: [edited] })
+      .expect(409);
+    expect(patchTitle.body.code).toBe('published_edit_forbidden');
+
+    const patchAuthor = await request(app.getHttpServer())
+      .patch(`/api/v1/opinions/${id}`)
+      .set('Authorization', auth)
+      .send({ authorId: otherAuthor.id })
+      .expect(409);
+    expect(patchAuthor.body.code).toBe('published_edit_forbidden');
+
+    // Identical (no-op) PATCH is rejected too.
+    const patchNoop = await request(app.getHttpServer())
+      .patch(`/api/v1/opinions/${id}`)
+      .set('Authorization', auth)
+      .send({ translations: [{ ...ES, slug: 'op-pub-edit' }] })
+      .expect(409);
+    expect(patchNoop.body.code).toBe('published_edit_forbidden');
+
+    const editorial = await request(app.getHttpServer())
+      .get(`/api/v1/editorial/opinions/${id}`)
+      .set('Authorization', auth)
+      .expect(200);
+    expect(editorial.body.status).toBe('published');
+    expect(editorial.body.authorId).toBe(ids.author);
+    expect(editorial.body.translations).toHaveLength(1);
+    expect(editorial.body.translations[0].title).toBe(ES.title);
+
+    const pub = await request(app.getHttpServer())
+      .get('/api/v1/opinions/op-pub-edit?locale=es')
+      .expect(200);
+    expect(pub.body.title).toBe(ES.title);
+
+    await request(app.getHttpServer())
+      .post(`/api/v1/opinions/${id}/unpublish`)
+      .set('Authorization', auth)
+      .expect(200);
+    const after = await request(app.getHttpServer())
+      .patch(`/api/v1/opinions/${id}`)
+      .set('Authorization', auth)
+      .send({ translations: [edited] })
+      .expect(200);
+    expect(after.body.translations[0].title).toBe(editedTitle);
+
+    await request(app.getHttpServer())
+      .patch(`/api/v1/opinions/${id}`)
+      .set('Authorization', auth)
+      .send({ status: 'review' })
+      .expect(200);
+    await request(app.getHttpServer())
+      .post(`/api/v1/opinions/${id}/publish`)
+      .set('Authorization', auth)
+      .expect(200);
+    await request(app.getHttpServer())
+      .delete(`/api/v1/opinions/${id}`)
+      .set('Authorization', auth)
+      .expect(204);
+    await prisma.author.delete({ where: { id: otherAuthor.id } });
+  });
+
   it('requires auth on transition endpoints', async () => {
     await request(app.getHttpServer()).post('/api/v1/articles/00000000-0000-0000-0000-000000000000/publish').expect(401);
   });

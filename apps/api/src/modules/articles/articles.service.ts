@@ -347,6 +347,17 @@ export class ArticlesService {
   async update(id: string, dto: UpdateArticleDto, userId: string) {
     const existing = await this.articles.findByIdFull(id);
     if (!existing) throw new NotFoundException('Article not found.');
+    // BR-024: ordinary edits of published articles are forbidden (unpublish
+    // first), including no-op PATCHes. Double-checked inside the transaction
+    // below, mirroring restoreRevision; a publish committing between the
+    // in-transaction re-read and the writes remains a known residual race.
+    if (existing.status === 'published') {
+      throw new ConflictException({
+        code: 'published_edit_forbidden',
+        error: 'Conflict',
+        message: 'Cannot edit a published article. Unpublish it first.',
+      });
+    }
     const targetStatus = this.resolvePatchStatus(existing.status, dto.status);
     if (dto.categoryId !== undefined && !(await this.categories.exists(dto.categoryId))) {
       throw new NotFoundException('Category not found.');
@@ -362,6 +373,15 @@ export class ArticlesService {
     }
     try {
       await this.db.$transaction(async (tx) => {
+        const current = await this.articles.findByIdFull(id, tx);
+        if (!current) throw new NotFoundException('Article not found.');
+        if (current.status === 'published') {
+          throw new ConflictException({
+            code: 'published_edit_forbidden',
+            error: 'Conflict',
+            message: 'Cannot edit a published article. Unpublish it first.',
+          });
+        }
         for (const t of dto.translations ?? []) {
           try {
             await this.articles.upsertTranslation(id, t, tx);
