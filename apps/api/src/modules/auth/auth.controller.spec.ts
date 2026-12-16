@@ -1,4 +1,6 @@
+import { GUARDS_METADATA } from '@nestjs/common/constants';
 import { AuthController } from './auth.controller';
+import { CookieCsrfGuard } from './cookie-csrf.guard';
 
 describe('AuthController refresh cookie', () => {
   let savedNodeEnv: string | undefined;
@@ -62,5 +64,14 @@ describe('AuthController refresh cookie', () => {
 
     await controller.logout({ cookies: { nh_refresh: 'refresh-value' } } as never, res as never);
     expect(res.clearCookie).toHaveBeenCalledWith('nh_refresh', setOptions);
+  });
+
+  it('guards login, refresh and logout with CookieCsrfGuard (not /me)', () => {
+    for (const handler of ['login', 'refresh', 'logout'] as const) {
+      const guards = Reflect.getMetadata(GUARDS_METADATA, AuthController.prototype[handler]);
+      expect(guards).toContain(CookieCsrfGuard);
+    }
+    const meGuards = Reflect.getMetadata(GUARDS_METADATA, AuthController.prototype.me) ?? [];
+    expect(meGuards).not.toContain(CookieCsrfGuard);
   });
 });

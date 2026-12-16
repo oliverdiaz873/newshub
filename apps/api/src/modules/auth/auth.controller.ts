@@ -16,6 +16,7 @@ import { AuthService } from './auth.service';
 import { LoginDto } from './dto/login.dto';
 import { CurrentUser } from './decorators';
 import { JwtAuthGuard } from './jwt-auth.guard';
+import { CookieCsrfGuard } from './cookie-csrf.guard';
 import { DtoPipe } from '../../common/http/validation';
 import { refreshTtlMs, type AccessClaims } from './tokens';
 
@@ -47,7 +48,10 @@ function refreshCookieOptions(): {
 export class AuthController {
   constructor(@Inject(AuthService) private readonly auth: AuthService) {}
 
+  // Cookie-setting/reading endpoints: CSRF guard requires an allowlisted
+  // Origin + custom header (Bearer-mode callers are exempt by design).
   @Post('login')
+  @UseGuards(CookieCsrfGuard)
   @HttpCode(HttpStatus.OK)
   @Throttle({ default: { limit: 10, ttl: 60000 } })
   async login(
@@ -63,6 +67,7 @@ export class AuthController {
   }
 
   @Post('refresh')
+  @UseGuards(CookieCsrfGuard)
   @HttpCode(HttpStatus.OK)
   @Throttle({ default: { limit: 20, ttl: 60000 } })
   async refresh(@Req() req: Request, @Res({ passthrough: true }) res: Response) {
@@ -75,6 +80,7 @@ export class AuthController {
   }
 
   @Post('logout')
+  @UseGuards(CookieCsrfGuard)
   @HttpCode(HttpStatus.NO_CONTENT)
   async logout(@Req() req: Request, @Res({ passthrough: true }) res: Response) {
     await this.auth.logout(req.cookies?.[REFRESH_COOKIE]);
