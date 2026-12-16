@@ -88,7 +88,14 @@
 }
 
 .header-mobile-panel.is-open {
-  max-height: 500px;
+  /* Fill the viewport below the sticky header bar (min-height: 60px)
+     instead of a fixed pixel cap: the link count comes from the API and
+     can grow, so the panel must scroll internally when content exceeds
+     the screen rather than clip the tail items unreachable. */
+  max-height: calc(100vh - 60px);
+  max-height: calc(100svh - 60px);
+  overflow-y: auto;
+  overscroll-behavior: contain;
   opacity: 1;
   padding-bottom: 1rem;
 }

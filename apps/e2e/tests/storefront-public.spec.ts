@@ -172,3 +172,77 @@ test('mobile nav mirrors the same API categories', async ({ page, request }) => 
     await expect(link).toHaveAttribute('href', `/es/category/${category.slug}`);
   }
 });
+
+for (const viewport of [
+  { width: 390, height: 844 },
+  { width: 360, height: 640 },
+]) {
+  test(`mobile nav: every link reachable at ${viewport.width}x${viewport.height}`, async ({ page, request }) => {
+    const categories = await fetchCategories(request, 'es');
+    expect(categories.length).toBeGreaterThan(0);
+
+    await page.setViewportSize(viewport);
+    await page.goto(`${STOREFRONT}/es`, { waitUntil: 'load' });
+    const toggle = page.getByRole('button', { name: 'Abrir menú de navegación' });
+    const panel = page.locator('.header-mobile-panel');
+    const nav = page.locator('header nav[aria-label="Navegación Móvil"]');
+
+    await expect(async () => {
+      if ((await toggle.getAttribute('aria-expanded')) !== 'true') {
+        await toggle.click();
+      }
+      await expect(toggle).toHaveAttribute('aria-expanded', 'true', { timeout: 1_000 });
+    }).toPass({ timeout: 15_000 });
+    await expect(panel).toBeVisible();
+
+    // Existence: Home + every API category is rendered (same contract as desktop).
+    await expect(nav.getByRole('link', { name: 'Inicio', exact: true })).toHaveCount(1);
+    for (const category of categories) {
+      await expect(nav.getByRole('link', { name: category.label, exact: true })).toHaveCount(1);
+    }
+
+    // Reachability invariant, independent of the category count: the open
+    // panel must either fit its content or be vertically scrollable. A
+    // fixed max-height with overflow:hidden clips the tail items with no
+    // way to reach them — Playwright's toBeVisible alone misses that,
+    // because the clipped links still have bounding boxes.
+    const reachable = await panel.evaluate((el) => {
+      const style = window.getComputedStyle(el);
+      return el.scrollHeight <= el.clientHeight + 1 || style.overflowY === 'auto' || style.overflowY === 'scroll';
+    });
+    expect(reachable).toBe(true);
+
+    // And the last link must end up inside the panel's visible box.
+    const lastCategory = categories[categories.length - 1];
+    const last = nav.getByRole('link', { name: lastCategory.label, exact: true });
+    await last.scrollIntoViewIfNeeded();
+    const panelBox = await panel.boundingBox();
+    const linkBox = await last.boundingBox();
+    if (!panelBox || !linkBox) throw new Error('expected panel and last-link bounding boxes');
+    expect(linkBox.y + linkBox.height).toBeLessThanOrEqual(panelBox.y + panelBox.height + 1);
+    expect(linkBox.y).toBeGreaterThanOrEqual(panelBox.y - 1);
+
+    await last.click();
+    await expect(page).toHaveURL(new RegExp(`/es/category/${lastCategory.slug}$`), { timeout: 15_000 });
+  });
+}
+
+test('landscape 844x390 uses tablet nav with every category reachable', async ({ page, request }) => {
+  const categories = await fetchCategories(request, 'es');
+  expect(categories.length).toBeGreaterThan(0);
+
+  // ≥768px: the mobile toggle/panel are replaced by TabletNav by design.
+  await page.setViewportSize({ width: 844, height: 390 });
+  await page.goto(`${STOREFRONT}/es`, { waitUntil: 'load' });
+  await expect(page.getByRole('button', { name: 'Abrir menú de navegación' })).toBeHidden();
+
+  const tabletNav = page.locator('header nav[aria-label="Navegación de Tablet"]');
+  await expect(tabletNav).toBeVisible();
+  await tabletNav.getByRole('button', { name: /Categorías/ }).click();
+
+  const lastCategory = categories[categories.length - 1];
+  const last = tabletNav.getByRole('menuitem', { name: lastCategory.label, exact: true });
+  await expect(last).toBeVisible();
+  await last.click();
+  await expect(page).toHaveURL(new RegExp(`/es/category/${lastCategory.slug}$`), { timeout: 15_000 });
+});
