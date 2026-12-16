@@ -176,6 +176,12 @@ Canonical references:
 - [Technical debt](docs/technical-debt.md)
 - [Backup & restore runbook](docs/runbooks/backup-restore.md)
 
+## Versioning
+
+GitHub tags and releases follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html)
+(`vMAJOR.MINOR.PATCH`). Notable changes are recorded in
+[CHANGELOG.md](CHANGELOG.md).
+
 ## License
 
 MIT — see [LICENSE](LICENSE).
