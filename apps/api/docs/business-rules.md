@@ -81,6 +81,8 @@ Constraints estructurales (origen: `apps/api/prisma/migrations/20260906201307_in
 | BR-021 | Borrado respeta dependencias: crítico restringe, histórico conserva, derivados en cascada | Integridad referencial | Todas | BD | `RESTRICT` (categoría/autor de opinión), `SET NULL` (autoría/auditoría/portadas), `CASCADE` (traducciones, credenciales, tokens, notificaciones, deliveries) | Borrado de artículo audita snapshot en la misma transacción | Transacción | Cumple | `init/auth/history/notifications/webhooks` migrations, `articles.service.ts:remove` |
 | BR-022 | Límites operativos (bulk, prefs, paginación) | Límite/cantidad | Article (bulk), NotificationPref | API | — | Bulk > máx. → 422, por-ítem aislado sin transacción envolvente; prefs máx. 20; paginación normalizada | Sin garantía de concurrencia (diseño) | Cumple | `articles.service.ts:bulk`, `notifications.service.ts:setPrefs`, `common/pagination` |
 | BR-023 | Deliveries terminales se conservan 30 días y se purgan; activos nunca (R-1) | Temporal, Límite/cantidad | WebhookDelivery | API | Predicado `status IN (delivered,failed) AND createdAt < now−30d` | Purga al cierre de cada tick (`processDue`); pendientes/inflight estructuralmente intocables | Purga idempotente por predicado; claims protegen activas | Cumple | `syndication.service.ts:13,311-342`, `syndication.repository.ts:200-204`; decisión en `syndication-retention.md` |
+| BR-024 | Edición ordinaria (PATCH) de artículo publicado prohibida; despublicar primero | Estado/transición | Article | API | (soporte: `articles_status_check`) | Doble chequeo en `update()` (antes de `resolvePatchStatus` y dentro de la tx) → `409 published_edit_forbidden`; incluye PATCH no-op; `unpublish` rehabilita; archive/delete intactos | Transacción (relectura intra-tx) | Cumple | `articles.service.ts:update` (patrón BR-017), `publishing.e2e-spec.ts` |
+| BR-025 | Edición ordinaria (PATCH) de opinión publicada prohibida; despublicar primero | Estado/transición | Opinion | API | (soporte: `opinions_status_check`) | Idéntica a BR-024 en `opinions.service.ts:update` → `409 published_edit_forbidden` | Transacción (relectura intra-tx) | Cumple | `opinions.service.ts:update` (patrón BR-017), `publishing.e2e-spec.ts` |
 
 ## 5. Reglas detalladas
 
@@ -235,6 +237,13 @@ Decisión (precisión aprobada): estos CHECKs son **restricciones de dominio/sop
 - Prefs: máximo 20 tipos; paginación normalizada en todos los listados.
 - Tipo: Límite/cantidad. Garantía: API. Estado: **Cumple**.
 
+### BR-024 / BR-025 — Edición ordinaria de publicados prohibida (artículos y opiniones)
+
+- Regla: ningún `PATCH` puede modificar el contenido (traducciones, categoría/autor, portada, flags) de un artículo (BR-024) u opinión (BR-025) en estado `published`, ni siquiera con un payload idéntico al actual. Para editar hay que despublicar (`published→draft` vía la transición `unpublish` existente), editar, y volver a publicar por el flujo `draft→review→published`. Archivar y eliminar siguen permitidos desde `published` por sus operaciones explícitas (no son edición de contenido).
+- Tipo: Estado/transición. Garantía: API. En `update()` de ambos servicios: chequeo temprano tras leer la fila persistida y segundo chequeo tras releer dentro de la transacción, antes de cualquier upsert/escritura — mismo patrón de doble comprobación que BR-017 en `restoreRevision`. Rechazo: `409` con código estable `published_edit_forbidden` (mismo código en ambos módulos) en el sobre estándar `{code,error,message}`; no se escribe nada (sin revisión ni auditoría de edición, como el resto de rechazos de validación/transición).
+- Concurrencia (limitación residual aceptada, idéntica a BR-017): bajo Read Committed, una publicación que commitee entre la relectura intra-transacción y las escrituras podría aún colarse. Endurecerlo exigiría escrituras condicionadas (`updateMany` con predicado de estado, patrón `publishDue`) para todas las operaciones o aislamiento serializable; no se introduce un modelo nuevo para esta regla. No expresable con CHECK (depende del estado anterior, ver BR-012).
+- Estado: **Cumple**. Evidencia: `articles.service.ts:update`, `opinions.service.ts:update`, tests `rejects ordinary edits of published articles/opinions (BR-024/BR-025)` en `publishing.e2e-spec.ts` (409 en traducciones, flags/autor y PATCH no-op; contenido intacto en lectura editorial y pública; edición habilitada tras despublicar).
+
 ## 6. Reglas del apunte no aplicables al dominio actual
 
 `N/A — dominio editorial, no ecommerce.` No existen `Product`, `Order`, `OrderItem`, `Invoice`, `Stock`, precio ni inventario, por lo que no se marcan como incumplimientos:
@@ -248,9 +257,9 @@ Decisión (precisión aprobada): estos CHECKs son **restricciones de dominio/sop
 
 ## 7. Gaps y riesgos
 
-### Cumple (23 reglas)
+### Cumple (25 reglas)
 
-BR-001…BR-023 con evidencia citada. Garantizadas por PostgreSQL: BR-001…BR-008 (parcial), BR-011, BR-016 (unicidad), BR-020 (unicidad), BR-021. Garantizadas principalmente por NestJS: BR-010, BR-012…BR-015, BR-017…BR-019, BR-022, BR-023. Multicapa (BD + API): BR-001…BR-003, BR-005…BR-008, BR-013…BR-014, BR-016, BR-020…BR-021.
+BR-001…BR-025 con evidencia citada. Garantizadas por PostgreSQL: BR-001…BR-008 (parcial), BR-011, BR-016 (unicidad), BR-020 (unicidad), BR-021. Garantizadas principalmente por NestJS: BR-010, BR-012…BR-015, BR-017…BR-019, BR-022…BR-025. Multicapa (BD + API): BR-001…BR-003, BR-005…BR-008, BR-013…BR-014, BR-016, BR-020…BR-021, BR-024, BR-025.
 
 ### Parcial
 
@@ -275,6 +284,6 @@ Ninguna regla de negocio requerida por el dominio actual queda a medio garantiza
 
 Newshub representa correctamente sus reglas de negocio editoriales: unicidad e integridad en PostgreSQL (UNIQUE, FK, CHECK, índices parciales) + workflow, autorización, scheduling, historial y concurrencia en NestJS (máquinas de estado, guards, transacciones, claims atómicos, upserts idempotentes, retries). La distribución BD/API/frontend respeta el apunte (frontend nunca autoridad; DB garantiza integridad independiente del escritor; backend aporta comportamiento). No se encontró lógica de negocio compleja indebida en la DB (sin triggers; CHECKs solo para invariantes expresables), lo cual es correcto.
 
-Resumen: **23 reglas reales identificadas; 23 cumplen; 0 parciales; 3 riesgos de diseño aceptado (fan-out, bulk, garantía por ausencia); múltiples N/A de ecommerce; 0 pendientes de investigación (R-1 resuelto como BR-023).** Garantizadas por PostgreSQL (total o parcial): BR-001…BR-009, BR-011, BR-016, BR-020, BR-021. Principalmente por NestJS: BR-010, BR-012…BR-015, BR-017…BR-019, BR-022, BR-023. Multicapa: BR-001…BR-003, BR-005…BR-008, BR-013…BR-014, BR-016, BR-020, BR-021.
+Resumen: **25 reglas reales identificadas; 25 cumplen; 0 parciales; 3 riesgos de diseño aceptado (fan-out, bulk, garantía por ausencia); múltiples N/A de ecommerce; 0 pendientes de investigación (R-1 resuelto como BR-023).** Garantizadas por PostgreSQL (total o parcial): BR-001…BR-009, BR-011, BR-016, BR-020, BR-021. Principalmente por NestJS: BR-010, BR-012…BR-015, BR-017…BR-019, BR-022…BR-025. Multicapa: BR-001…BR-003, BR-005…BR-008, BR-013…BR-014, BR-016, BR-020, BR-021, BR-024, BR-025.
 
 Gaps reales para el futuro rediseño: (a) crear la matriz BR era inexistente — este documento la inaugura; (b) actualizar `docs/architecture.md`/`folder-structure.md`/`getting-started.md`; (c) decidir si la inmutabilidad de auditoría merece prohibición a nivel DB; (d) retención de deliveries resuelta (BR-023); queda pendiente la de notificaciones si su volumen lo exige; (e) si el negocio pidiera multi-categoría por artículo, el actual `category_id` único exigiría tabla puente (evolución prevista por el apunte, no fallo actual).

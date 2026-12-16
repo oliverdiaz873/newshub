@@ -27,7 +27,7 @@ From `resolveTransition(current, action)`:
 | `restore` | `archived→draft` | — | 409 from any other state |
 | `reject` | `review→draft` (dedicated `POST :id/reject`, optional reason ≤500) | `draft→200 unchanged` | 409 from any other state |
 
-`PATCH` rule (current): only `draft` (no-op) / `review` from `draft`. Editing a `published` item via `PATCH` is rejected — the UI must route published edits through unpublish-first or a future revision flow, never silent overwrite expectations (see §4).
+`PATCH` rule (current): only `draft` (no-op) / `review` from `draft`. Editing a `published` item via `PATCH` is rejected with `409 published_edit_forbidden` (BR-024 articles, BR-025 opinions; double-checked in `update()` before any write, including no-op PATCHes) — the UI must route published edits through unpublish-first or a future revision flow, never silent overwrite expectations (see §4).
 
 Endpoints: `POST /articles/:id/publish|unpublish|archive|restore|reject` and identical `/opinions/:id/*`. Editorial reads: `GET /editorial/articles[/:id]`, `GET /editorial/opinions[/:id]` (any status, guarded).
 
@@ -49,7 +49,7 @@ Current backend: `@Roles('admin','editor')` on creation/deletion/scheduling/rest
 ## 4. Rejection, published edits, unpublish, rollback
 
 - Rejection: dedicated `POST :id/reject` (`review→draft`), optional reason (≤500 chars, persisted in audit metadata + notification). UI must not call `unpublish` on a `review` item (matrix returns 409).
-- Editing published content: forbidden via `PATCH` today. Target options: (a) unpublish→edit→republish (loses `published` visibility window; `publishedAt` preserved as first-published), or (b) revision draft overlay (see `revisions.md`, implemented as restore-as-new-version for snapshots).
+- Editing published content: forbidden via `PATCH` (BR-024/BR-025). Target options: (a) unpublish→edit→republish (loses `published` visibility window; `publishedAt` preserved as first-published) — current behavior, or (b) revision draft overlay (see `revisions.md`, implemented as restore-as-new-version for snapshots). Archive/delete from `published` remain allowed via their explicit operations.
 - Scheduling: `scheduledAt` review-only scheduling with executor (`scheduling.md` implemented); `publishedAt` output-only on transition. Never fake scheduling client-side.
 - Rollback: version store exists (`revisions`); rollback = restore from revision as a new version (blocked while published). Never claim undo beyond idempotent no-ops.
 - Every action records actor via `updatedBy` plus immutable audit rows (see `audit-log.md`).

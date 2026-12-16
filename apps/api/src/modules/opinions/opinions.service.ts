@@ -291,6 +291,17 @@ export class OpinionsService {
   async update(id: string, dto: UpdateOpinionDto, userId: string) {
     const existing = await this.opinions.findByIdFull(id);
     if (!existing) throw new NotFoundException('Opinion not found.');
+    // BR-025: ordinary edits of published opinions are forbidden (unpublish
+    // first), including no-op PATCHes. Double-checked inside the transaction
+    // below, mirroring restoreRevision; a publish committing between the
+    // in-transaction re-read and the writes remains a known residual race.
+    if (existing.status === 'published') {
+      throw new ConflictException({
+        code: 'published_edit_forbidden',
+        error: 'Conflict',
+        message: 'Cannot edit a published opinion. Unpublish it first.',
+      });
+    }
     const targetStatus = this.resolvePatchStatus(existing.status, dto.status);
     if (dto.authorId === null) {
       throw new UnprocessableEntityException('Author is required.');
@@ -306,6 +317,15 @@ export class OpinionsService {
     }
     try {
       await this.db.$transaction(async (tx) => {
+        const current = await this.opinions.findByIdFull(id, tx);
+        if (!current) throw new NotFoundException('Opinion not found.');
+        if (current.status === 'published') {
+          throw new ConflictException({
+            code: 'published_edit_forbidden',
+            error: 'Conflict',
+            message: 'Cannot edit a published opinion. Unpublish it first.',
+          });
+        }
         for (const t of dto.translations ?? []) {
           try {
             await this.opinions.upsertTranslation(id, t, tx);

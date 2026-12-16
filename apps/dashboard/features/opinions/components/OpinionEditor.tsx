@@ -129,6 +129,7 @@ export function OpinionEditor({
   }, [apiFetch]);
 
   function apiErrorMessage(status: number, code: string | null): string {
+    if (code === 'published_edit_forbidden') return t('publishedNotice');
     if (code === 'slug_taken') return ta('invalidSlug');
     if (code === 'invalid_transition') return ta('invalidTransition');
     if (code === 'forbidden') return tc('insufficientRole');
@@ -182,6 +183,7 @@ export function OpinionEditor({
   }
 
   async function persist(action: 'create' | 'save' | 'review'): Promise<string | null> {
+    if (action !== 'create' && published) return null;
     if (!runValidation()) return null;
     setBusy(true);
     setLoadError(null);
@@ -217,6 +219,13 @@ export function OpinionEditor({
       const res = await updateOpinion(apiFetch, opinionId, body);
       if (!res.ok) {
         const code = errorCode(await res.json().catch(() => null));
+        if (code === 'published_edit_forbidden') {
+          // Published concurrently: lock the editor without discarding the
+          // local edits or the dirty state (no markClean, no reload).
+          setLiveStatus('published');
+          notify(t('publishedEditConflict'), 'err');
+          return null;
+        }
         if (code === 'slug_taken') {
           setFieldErrors({ 'es.slug': 'slug' });
           document.getElementById('oe-es-slug')?.focus();
@@ -239,6 +248,7 @@ export function OpinionEditor({
 
   async function runTransition(action: 'publish' | 'unpublish' | 'archive' | 'restore' | 'reject', reason?: string) {
     if (!opinionId) return;
+    const wasDirty = dirty;
     setBusy(true);
     try {
       const cleanReason = reason?.trim() ? reason.trim().slice(0, 500) : undefined;
@@ -255,7 +265,10 @@ export function OpinionEditor({
       }
       const updated = (await res.json().catch(() => null)) as { status?: string } | null;
       if (updated?.status) setLiveStatus(updated.status);
-      markClean();
+      // Never rebaseline unsaved local edits on a transition (dirty.ts
+      // contract): they were never persisted, so dirty must survive — e.g.
+      // unpublishing after a save rejected as published_edit_forbidden.
+      if (!wasDirty) markClean();
       notify(action === 'publish' ? t('publishedOk') : action === 'reject' ? t('rejectedOk') : t('saved'), 'ok');
       if (action === 'publish' || action === 'restore') onSaved(opinionId);
     } catch {
@@ -334,6 +347,18 @@ export function OpinionEditor({
 
       <LocaleTabs tab={tab} onTab={setTab} labelEs={ta('tabEs')} labelEn={ta('tabEn')} panelId="oe-locale-panel" />
 
+      {mode === 'edit' && published && (
+        <div className="nh-card" role="note">
+          <p>
+            <strong>{t('publishedTitle')}</strong>
+          </p>
+          <p>{t('publishedNotice')}</p>
+          <button className="nh-btn primary" type="button" disabled={busy} onClick={() => setConfirm('unpublish')}>
+            {ta('unpublishFirst')}
+          </button>
+        </div>
+      )}
+
       {mode === 'edit' && opinionId && (
         <div className="nh-row">
           <button
@@ -406,15 +431,6 @@ export function OpinionEditor({
         </div>
       </section>
       </div>
-
-      {mode === 'edit' && published && (
-        <div className="nh-card" role="note">
-          <p>{t('publishedNotice')}</p>
-          <button className="nh-btn primary" type="button" disabled={busy} onClick={() => setConfirm('unpublish')}>
-            {ta('unpublishFirst')}
-          </button>
-        </div>
-      )}
 
       {mode === 'edit' && opinionId && canEdit && (
         <ScheduleSection
@@ -622,7 +638,7 @@ export function OpinionEditor({
       {confirm === 'unpublish' && (
         <ConfirmDialog
           title={ta('actionUnpublish')}
-          message={t('publishedNotice')}
+          message={t('unpublishConfirmMessage')}
           onConfirm={() => {
             setConfirm(null);
             void runTransition('unpublish');
